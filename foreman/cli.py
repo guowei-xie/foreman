@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, config
+from . import __version__, config, rhythm
 
 
 def out(x) -> None:
@@ -42,14 +42,17 @@ def cmd_config(a) -> int:
     config.validate(new)
     rows = _diff(old, new)
     print("\n".join(rows) or "没有变化")
+    if any(r.startswith(("rhythm", "poll_seconds")) for r in rows):
+        print("\n改完之后：\n" + "\n".join(f"- {x}" for x in rhythm.describe(new)) + "\n")
     if a.apply:                                       # 没有差异也保存：向导靠它知道「就用默认」已经选过
         config.update(patch)
         print("已保存")
-        if any(r.startswith(("brief.time", "brief.weekdays", "poll_seconds")) for r in rows):
-            from . import osal, setup
-            if any(osal.current().schedule_status().values()):
-                setup.schedule()
-                print("定时任务已按新时间重新注册")
+        if new["rhythm"] != old["rhythm"]:
+            from .core import clock
+            clock.reset()                             # 新规则从现在算起，今天已经过去的时间点不补
+            from . import osal
+            on = all(osal.current().schedule_status().values())
+            print("新节奏已生效，不用重新注册定时任务" if on else "注意：定时任务还没启动，现在不会自动运行；装完其余步骤后运行 foreman setup schedule")
     elif rows:
         print("（只是预览，加 --apply 才保存）")
     return 0
@@ -67,9 +70,16 @@ def cmd_brief(a) -> int:
         return 0
     app = _app()
     since = datetime.fromisoformat(a.since) if a.since else None
+    entry = next((b for b in app.cfg["rhythm"]["briefs"] if b["name"] == a.name), None)
+    if a.name and not entry:
+        raise ValueError(f"没有叫「{a.name}」的简报；现有：{[b['name'] for b in app.cfg['rhythm']['briefs']]}")
     if a.push:
-        return 0 if collect.run(app, since) else 1
-    note = collect.once(app, dry=True, since=since, material=Path(a.material) if a.material else None)
+        return 0 if collect.run(app, since, entry=entry) else 1
+    if entry and entry.get("kind") == "recap":
+        from .core import recap
+        note = recap.once(app, entry, dry=True)
+    else:
+        note = collect.once(app, dry=True, since=since, material=Path(a.material) if a.material else None, entry=entry)
     out(brief.as_text(note) + "\n\n（预览：没有写看板，也没有推送）")
     return 0
 
@@ -113,10 +123,14 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="foreman", description="主动助理 foreman")
     p.add_argument("--version", action="version", version=__version__)
     s = p.add_subparsers(dest="cmd", required=True)
-    s.add_parser("poll", help="推进看板上的卡片（定时任务调用）")
+    c = s.add_parser("poll", help="推进看板上的卡片（定时任务调用）")
+    c.add_argument("--due", action="store_true", help="到了设定的间隔、且不在免打扰时段才运行")
     c = s.add_parser("collect", help="采集并推送简报（定时任务调用）")
     c.add_argument("--since")
+    c.add_argument("--due", action="store_true", help="只出到点的简报")
+    s.add_parser("overview", help="现在的设置、节奏和近期使用情况（改设置前先看）")
     c = s.add_parser("brief", help="立即生成简报，默认只预览")
+    c.add_argument("name", nargs="?", default="", help="节奏里的哪一份，不填用通用设置")
     c.add_argument("--push", action="store_true", help="写看板并推送")
     c.add_argument("--since", help="从什么时候开始取，如 2026-01-15T00:00")
     c.add_argument("--material", help="用已有的材料目录重新提炼，不重新采集")
@@ -176,9 +190,15 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(a) -> int:
-    from .core import collect, flow, ledger, perms, takeover
+    from .core import clock, collect, flow, ledger, perms, takeover
     if a.cmd == "poll":
-        flow.poll(_app())
+        if not a.due or clock.poll_due(config.load()):
+            flow.poll(_app())
+    elif a.cmd == "collect" and a.due:
+        collect.run_due(_app())
+    elif a.cmd == "overview":
+        from .core import usage
+        out(usage.overview(_app()))
     elif a.cmd == "collect":
         return 0 if collect.run(_app(), datetime.fromisoformat(a.since) if a.since else None) else 1
     elif a.cmd == "brief":
@@ -226,7 +246,11 @@ def _run(a) -> int:
         from . import install
         r = install.sync()
         if r == "busy":
-            print("后台正在处理卡片，引擎这次先不升级", file=sys.stderr)
+            print("后台正在干活，引擎这次先不升级", file=sys.stderr)
+        elif r == "updated":
+            from . import setup
+            if setup.refresh_schedule():
+                print("定时任务已换成新的登记方式", file=sys.stderr)
     elif a.cmd == "test":
         return perms.run_test(config.load(), a.worktree, a.extra)
     return 0

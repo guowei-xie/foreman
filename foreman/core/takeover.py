@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+from .. import rhythm
 from ..boards.base import LANE_AGENT, LANE_DONE, LANE_ME, LANE_SUGGEST, P_TAKEN
 from ..prompts import fill
 from ..util import log
@@ -237,7 +238,8 @@ def give_back(app: App, cid: str, mode: str, note: str = "") -> dict:
             app.save(cid, st)
             raise
         log(f"{cid} 已交还：{mode}")
-        return {"标题": card["标题"], "方式": MODES[mode]}
+        return {"标题": card["标题"], "方式": MODES[mode],
+                "接手": "免打扰或暂停结束后接手" if rhythm.quiet(app.cfg["rhythm"], datetime.now()) else f"{max(1, round(app.cfg['poll_seconds'] / 60)) + 1} 分钟内接手"}
     finally:
         lock.close()
 

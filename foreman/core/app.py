@@ -12,6 +12,7 @@ from ..agents.base import Agent, Caps
 from ..notify.base import Note
 from ..util import log
 from . import perms, results
+from .clock import QuietNotifier
 
 
 class Stopped(Exception):
@@ -25,7 +26,7 @@ class App:
         self.os = os_ or osal.current()
         self.agent = agent or agents.get(self.cfg)
         self.board = board or boards.get(self.cfg)
-        self.notifier = notifier or notify.get(self.cfg, self.board)
+        self.notifier = QuietNotifier(notifier or notify.get(self.cfg, self.board), self.cfg)
 
     # ---- 每张卡一个状态文件：接管命令改 A 卡时，不会和正在处理 B 卡的后台互相覆盖
     def _sf(self, cid: str) -> Path:

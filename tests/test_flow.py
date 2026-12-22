@@ -15,7 +15,7 @@ def test_late_chatter_does_not_hide_result(app, card):
     flow.poll(app)
     assert (app.project / "r1" / "plan_v1.md").read_text("utf-8") == "# 计划\n步骤"
     assert card["进度"] == "审核 plan" and "一句话结论" in card["最新进展"]
-    assert "要不要去重" in app.notifier.sent[0].focus
+    assert "要不要去重" in app.notifier.inner.sent[0].focus
 
 
 def test_incomplete_output_asks_once_then_fails(app, card):

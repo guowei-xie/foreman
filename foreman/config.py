@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 
+from . import rhythm
+
 DEFAULTS: dict = {
     "agent": "claude",
     "board": {"type": "feishu"},                     # base_token / table_id / url
@@ -15,7 +17,8 @@ DEFAULTS: dict = {
     "ignore_rules": [],
     "chat_blacklist": [],
     "brief": {"sections": ["new", "self", "revive", "updates", "done", "merged", "hints", "overview"],
-              "detail": "标准", "max_new": 5, "preference": "", "time": "08:30", "weekdays": [1, 2, 3, 4, 5]},
+              "detail": "标准", "max_new": 5, "preference": ""},
+    "rhythm": {"briefs": [rhythm.DAILY], "quiet": [], "pause": []},      # 字段说明见 rhythm.py
     "repos": [],                                     # {"name","path","base","test":[...]}；为空则只接文档类任务
     "readonly_commands": [],                         # 自己登记的只读命令：{"command": "...", "desc": "..."}
     "poll_seconds": 120,
@@ -52,7 +55,16 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def raw() -> dict:
-    return read_json(home() / "config.json", {})
+    return _upgrade(read_json(home() / "config.json", {}))
+
+
+def _upgrade(d: dict) -> dict:
+    """0.2 及以前只有一个推送时间，写在 brief 里；转成一份简报。"""
+    b = d.get("brief") or {}
+    if "time" in b or "weekdays" in b:
+        t, w = b.pop("time", rhythm.DAILY["at"][0]), b.pop("weekdays", rhythm.DAILY["weekdays"])
+        d.setdefault("rhythm", {}).setdefault("briefs", [{"name": rhythm.DEFAULT_NAME, "at": [t], "weekdays": w}])
+    return d
 
 
 def load() -> dict:
@@ -77,21 +89,12 @@ DETAILS = ("简要", "标准", "详细")
 
 
 def validate(cfg: dict) -> None:
-    b = cfg["brief"]
-    bad = [s for s in b["sections"] if s not in SECTIONS]
-    if bad:
-        raise ValueError(f"没有这些简报板块：{bad}；可选：{list(SECTIONS)}")
-    if b["detail"] not in DETAILS:
-        raise ValueError(f"详略只能是 {DETAILS}")
-    if not isinstance(b["max_new"], int) or not 0 <= b["max_new"] <= 20:
-        raise ValueError("max_new 要在 0~20 之间")
-    try:
-        h, m = map(int, str(b["time"]).split(":"))
-        assert 0 <= h < 24 and 0 <= m < 60
-    except (ValueError, AssertionError):
-        raise ValueError("time 要写成 HH:MM，如 08:30") from None
-    if not b["weekdays"] or any(d not in range(1, 8) for d in b["weekdays"]):
-        raise ValueError("weekdays 用 1~7 表示周一到周日")
+    rhythm.validate(cfg["rhythm"])
+    _content(cfg["brief"])
+    for e in cfg["rhythm"]["briefs"]:
+        _content(rhythm.content(cfg["brief"], e))
+    if not isinstance(cfg["poll_seconds"], int) or not 60 <= cfg["poll_seconds"] <= 86400:
+        raise ValueError("poll_seconds 要在 60~86400 秒之间")
     for r in cfg["repos"]:
         if not Path(r.get("path", "")).is_absolute() or not r.get("name") or not r.get("base"):
             raise ValueError("登记仓库要有 name、path（绝对路径）、base（基线分支）")
@@ -100,6 +103,19 @@ def validate(cfg: dict) -> None:
     for c in cfg["readonly_commands"]:
         if not c.get("command"):
             raise ValueError("readonly_commands 每项都要有 command")
+
+
+def _content(b: dict) -> None:
+    extra = set(b) - set(DEFAULTS["brief"])
+    if extra:
+        raise ValueError(f"brief 里没有这些设置：{sorted(extra)}（时间和日期在 rhythm.briefs 里改）")
+    bad = [s for s in b["sections"] if s not in SECTIONS]
+    if bad:
+        raise ValueError(f"没有这些简报板块：{bad}；可选：{list(SECTIONS)}")
+    if b["detail"] not in DETAILS:
+        raise ValueError(f"详略只能是 {DETAILS}")
+    if not isinstance(b["max_new"], int) or not 0 <= b["max_new"] <= 20:
+        raise ValueError("max_new 要在 0~20 之间")
 
 
 def secrets() -> dict:

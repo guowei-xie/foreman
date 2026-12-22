@@ -67,8 +67,8 @@ def test_pick_needs_complete_format():
 
 
 # ---- 配置与安装
-@pytest.mark.parametrize("bad", [{"brief": {"sections": ["新建议"]}}, {"brief": {"time": "25:00"}}, {"brief": {"detail": "超长"}},
-                                 {"brief": {"weekdays": [0]}}, {"repos": [{"name": "x", "path": "rel", "base": "main"}]}])
+@pytest.mark.parametrize("bad", [{"brief": {"sections": ["新建议"]}}, {"rhythm": {"briefs": [{"name": "早报", "at": ["25:00"]}]}}, {"brief": {"detail": "超长"}},
+                                 {"rhythm": {"briefs": [{"name": "早报", "at": ["08:00"], "weekdays": [0]}]}}, {"repos": [{"name": "x", "path": "rel", "base": "main"}]}])
 def test_bad_config_is_rejected_and_not_saved(bad):
     with pytest.raises(ValueError):
         config.update(bad)

@@ -156,7 +156,7 @@ async function load($: EngineInterface) {
     r.text = '读不懂 foreman 返回的卡片列表'
   }
   await update($, view, (s): CardsView => {
-    if (!cards) return { ...s, screen: 'failed', text: `${r.text}\n\n可以运行 /foreman:doctor 检查；还没安装过就先运行 /foreman:setup。` }
+    if (!cards) return { ...s, screen: 'failed', text: `${r.text}\n\n可以运行 /foreman:setup 来安装或检查。` }
     const found = matched({ ...s, cards }).findIndex(c => c.id === s.card)
     return { ...s, screen: 'list', cards, card: null, selected: Math.max(found, 0) }
   })

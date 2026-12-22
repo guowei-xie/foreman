@@ -85,7 +85,7 @@ test('foreman 报错时原样告诉用户', async ($, on) => {
   await $.command.run(OPEN)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await drawn(ui, 'back')
-  expect((await ui.find({ type: 'Text', text: /授权过期/ }))?.text).toMatch(/doctor/)
+  expect((await ui.find({ type: 'Text', text: /授权过期/ }))?.text).toMatch(/foreman:setup/)
   await ui.unmount()
 })
 

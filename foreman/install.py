@@ -32,14 +32,16 @@ def current() -> str:
 
 
 def sync() -> str:
-    """返回 same / updated / busy（有卡片在处理，先不换）。"""
+    """返回 same / updated / busy（有卡片在处理或正在出简报，先不换）。"""
     home, ver = config.home(), digest()
     if ver == current() and (home / "bin" / "foreman").exists():
         return "same"
     (home / "state").mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
-    lock = osal.current().try_lock(home / "state" / "poll.lock")
-    if not lock:
+    lock, lock2 = (osal.current().try_lock(home / "state" / n) for n in ("poll.lock", "collect.lock"))
+    if not lock or not lock2:
+        for x in filter(None, (lock, lock2)):
+            x.close()
         return "busy"
     try:
         dst = home / "app" / ver
@@ -61,6 +63,7 @@ def sync() -> str:
         return "updated"
     finally:
         lock.close()
+        lock2.close()
 
 
 def write_launcher() -> None:

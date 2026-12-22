@@ -38,10 +38,15 @@ class OS:
     def open_url(self, url: str) -> bool:
         raise NotImplementedError
 
-    def schedule(self, launcher: list[str], poll_seconds: int, at: str, weekdays: list[int]) -> None:
+    def schedule(self, jobs: dict[str, list[str]]) -> None:
+        """每项任务每分钟运行一次（上一次没结束就不重复启动）；到没到点由任务自己判断。"""
         raise NotImplementedError
 
     def unschedule(self) -> None:
+        raise NotImplementedError
+
+    def schedule_current(self, jobs: dict[str, list[str]]) -> bool:
+        """系统里登记的和现在要的是否一致；升级后靠它发现旧的登记方式。"""
         raise NotImplementedError
 
     def schedule_status(self) -> dict[str, bool]:

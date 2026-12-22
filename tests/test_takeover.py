@@ -53,7 +53,7 @@ def test_opening_session_directly_counts_as_takeover(app, planned):
     app.agent.opened = {app.state("r1")["session"]: "终端"}
     planned["状态"] = "交给 agent"
     flow.poll(app)
-    assert not app.agent.runs and app.notifier.sent[-1].title.startswith("⏸")
+    assert not app.agent.runs and app.notifier.inner.sent[-1].title.startswith("⏸")
 
 
 def test_explicit_takeover_survives_closing_the_window(app, planned):
@@ -67,10 +67,10 @@ def test_reminds_once_after_a_day(app, planned):
     st = app.state("r1")
     st["takeover"]["at"] = time.time() - 25 * 3600
     app.save("r1", st)
-    n = len(app.notifier.sent)
+    n = len(app.notifier.inner.sent)
     flow.poll(app)
     flow.poll(app)
-    assert len(app.notifier.sent) == n + 1
+    assert len(app.notifier.inner.sent) == n + 1
 
 
 def test_running_card_must_be_stopped_first(app, planned):

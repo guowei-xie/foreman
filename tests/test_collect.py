@@ -60,7 +60,7 @@ def test_all_failing_retries_then_notifies(app, srcs):
         s.fail = True
     waits = []
     assert collect.run(app, sleep=waits.append) is False
-    assert waits == [600, 600] and len(app.notifier.sent) == 1 and app.notifier.sent[0].kind == "err"
+    assert waits == [600, 600] and len(app.notifier.inner.sent) == 1 and app.notifier.inner.sent[0].kind == "err"
 
 
 def test_retry_succeeds_same_day(app, srcs):
@@ -71,7 +71,7 @@ def test_retry_succeeds_same_day(app, srcs):
         for s in srcs:
             s.fail = False
     reply(app)
-    assert collect.run(app, sleep=fix) and app.notifier.sent[-1].title.startswith("☀️")
+    assert collect.run(app, sleep=fix) and app.notifier.inner.sent[-1].title[2:].strip().startswith("每日简报")
 
 
 def test_rate_limited_source_is_refetched_before_the_brief(app, srcs):
@@ -85,7 +85,7 @@ def test_rate_limited_source_is_refetched_before_the_brief(app, srcs):
         a.fail = b.fail = False
     reply(app)
     assert collect.run(app, sleep=fix) and waits == [600]
-    assert "没取到" not in str(app.notifier.sent[-1].sections) and len(app.agent.runs) == 1
+    assert "没取到" not in str(app.notifier.inner.sent[-1].sections) and len(app.agent.runs) == 1
 
 
 def test_permission_failure_does_not_delay_the_brief(app, srcs):
@@ -98,15 +98,15 @@ def test_permission_failure_does_not_delay_the_brief(app, srcs):
 def test_dry_run_changes_nothing(app, srcs):
     reply(app)
     note = collect.once(app, dry=True)
-    assert "写清单" in str(note.sections) and not app.board.cards and not app.notifier.sent
+    assert "写清单" in str(note.sections) and not app.board.cards and not app.notifier.inner.sent
     assert not (app.home / "state" / "collect.json").exists() and not (app.home / "state" / "self_reminded.json").exists()
 
 
 def test_reminder_is_committed_only_when_delivered(app, srcs):
-    app.notifier.ok = False
+    app.notifier.inner.ok = False
     reply(app, n=3)
     assert "确认排期" in str(collect.once(app).sections)
-    app.notifier.ok = True
+    app.notifier.inner.ok = True
     assert "确认排期" in str(collect.once(app).sections), "没发出去不算提醒过"
     assert "确认排期" not in str(collect.once(app).sections), "发出去之后只提醒一次"
 
@@ -135,7 +135,7 @@ def test_code_suggestion_needs_repo(app, srcs):
                                              ({"sections": ["new"], "detail": "详细"}, "🆕", True)])
 def test_brief_layout_follows_config(app, patch, first, has):
     config.update({"brief": patch})
-    app = App(config.load(), board=app.board, notifier=app.notifier, agent=app.agent)
+    app = App(config.load(), board=app.board, notifier=app.notifier.inner, agent=app.agent)
     note = brief.build(app, brief.SAMPLE)
     assert heads(note)[0].startswith(first) and ("<font" in str(note.sections)) == has
     if patch.get("sections"):
@@ -144,7 +144,7 @@ def test_brief_layout_follows_config(app, patch, first, has):
 
 def test_preference_reaches_prompt_but_not_rules(app, srcs):
     config.update({"brief": {"preference": "多关注客户 A", "max_new": 1}, "ignore_rules": ["审批提醒"], "profile": {"role": "产品经理"}})
-    app = App(config.load(), board=app.board, notifier=app.notifier, agent=app.agent)
+    app = App(config.load(), board=app.board, notifier=app.notifier.inner, agent=app.agent)
     reply(app, {**RESULT, "new": RESULT["new"] * 3})
     collect.once(app, dry=True)
     p = app.agent.runs[0]["prompt"]

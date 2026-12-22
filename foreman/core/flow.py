@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from .. import rhythm
 from ..boards.base import (LANE_AGENT, LANE_DONE, LANE_ME, P_ASK, P_DELIVERED, P_ERROR, P_EXEC, P_PLAN, P_REVIEW, P_REVISE,
                            PRIORITIES, WORKING)
 from ..prompts import fill
@@ -56,7 +57,7 @@ def start(app: App, card: dict, st: dict, kind: str, prompt: str, *, fork: bool 
     if kind == "exec" and not app.agent.enforces_caps:
         raise RuntimeError("当前 Agent 不能在程序层面限制权限，只允许出 plan；请人工接管后执行")
     if kind == "exec" and is_code(card) and not app.cfg["repos"]:
-        raise RuntimeError("这是代码类任务，但还没有登记代码仓库；用 /foreman:config 登记后重试")
+        raise RuntimeError("这是代码类任务，但还没有登记代码仓库；用 /foreman:setup 登记后重试")
     new = kind == "plan"
     resume = None if new else st.get("session")
     if not new and not resume:
@@ -280,7 +281,7 @@ def poll(app: App) -> int:
                 log(f"{c['id']} 归档检查失败：{e}")
         takeover.watch(app, cards)
         seen: set[str] = set()
-        while True:
+        while not rhythm.quiet(app.cfg["rhythm"], datetime.now()):      # 做到一半进入免打扰：这张跑完，不再开新的
             todo = [c for c in cards if c.get("状态") == LANE_AGENT and not c["收起"] and c["id"] not in seen]
             if not todo:
                 return len(seen)
@@ -288,5 +289,6 @@ def poll(app: App) -> int:
             seen.add(todo[0]["id"])
             handle(app, todo[0]["id"])
             cards = app.board.read()                  # 处理一张可能要几十分钟，重读后再挑下一张最急的
+        return len(seen)
     finally:
         lock.close()

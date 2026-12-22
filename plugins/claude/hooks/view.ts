@@ -77,7 +77,7 @@ export function outcome(action: Action, stdout: string): string {
     return r['已打开'] ? '已打开。' : `没能自动打开，请手动打开：\n${String(r['地址'] ?? '')}`
   }
   if (action.key === 'cancel') return `已取消接管，卡片回到「${String(r['泳道'] ?? '')}」。`
-  return `已交还（${String(r['方式'] ?? '')}），后台会在几分钟内接手。`
+  return `已交还（${String(r['方式'] ?? '')}），后台会在${String(r['接手'] || '几分钟内接手')}。`
 }
 
 const wide = (ch: string) => /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u.test(ch)

@@ -5,7 +5,7 @@ argument-hint: "[补充说明]"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman:*), AskUserQuestion
 ---
 
-下面 `FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`。用户的补充说明：$ARGUMENTS
+下面 `FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`，运行时写完整路径、一次只跑一条，不要赋给变量或和别的命令拼在一起，否则会多弹授权。用户的补充说明：$ARGUMENTS
 
 1. 当前会话 ID 是 `${CLAUDE_SESSION_ID}`。运行 `FM cards --json`，找 `会话` 等于它的那张卡。
    找不到就列出 `接管中` 为 true 的卡片让用户选；一张都没有就告诉用户没有接管中的卡片，结束。

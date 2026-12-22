@@ -130,12 +130,17 @@ class MacOS(OS):
         if r.returncode:
             raise RuntimeError(f"注册定时任务失败：{r.stderr.strip()}")
 
-    def schedule(self, launcher: list[str], poll_seconds: int, at: str, weekdays: list[int]) -> None:
-        h, m = map(int, at.split(":"))
-        self._load("poll", [*launcher, "poll"], {"StartInterval": poll_seconds})
-        # 睡眠期间错过的，唤醒后 launchd 会补跑一次
-        self._load("collect", [*launcher, "collect"],
-                   {"StartCalendarInterval": [{"Hour": h, "Minute": m, "Weekday": d % 7} for d in weekdays]})
+    def schedule(self, jobs: dict[str, list[str]]) -> None:
+        for job, args in jobs.items():
+            self._load(job, args, {"StartInterval": 60})
+
+    def schedule_current(self, jobs: dict[str, list[str]]) -> bool:
+        for job, args in jobs.items():
+            f = AGENTS / f"{self.label(job)}.plist"
+            d = plistlib.loads(f.read_bytes()) if f.exists() else {}
+            if d.get("ProgramArguments") != args or d.get("StartInterval") != 60:
+                return False
+        return True
 
     def unschedule(self) -> None:
         for job in ("poll", "collect"):

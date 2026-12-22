@@ -8,12 +8,13 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, boards, config, install, lark, notify, osal, sources
+from . import agents, boards, config, install, lark, notify, osal, rhythm, sources
 from .boards.feishu import SCOPES as BOARD_SCOPES, provision
+from .core import clock
 from .notify.base import Note
 
 STEPS = {"env": "检查运行环境", "consent": "同意读取范围", "profile": "岗位和职责", "sources": "选择信息源", "lark": "飞书授权",
-         "board": "建看板", "notify": "通知机器人", "brief": "简报设置", "repos": "代码仓库（可选）", "schedule": "定时运行"}
+         "board": "建看板", "notify": "通知机器人", "brief": "简报和节奏", "repos": "代码仓库（可选）", "schedule": "定时运行"}
 DOC_SCOPES = ("docx:document:create", "docx:document:write_only", "docx:document:readonly")
 
 
@@ -59,7 +60,7 @@ def status(deep: bool = True) -> dict:
     lk = check_lark(cfg) if deep else {"ok": None}
     s = {"env": all(v["ok"] for v in env.values()), "consent": bool(cfg["consent"]), "profile": bool(cfg["profile"]["role"]),
          "sources": bool(raw.get("sources")), "lark": lk["ok"], "board": bool(cfg["board"].get("url")),
-         "notify": bool(config.secrets().get("feishu_webhook")), "brief": "brief" in raw, "repos": bool(cfg["repos"]) or raw.get("repos") == [],
+         "notify": bool(config.secrets().get("feishu_webhook")), "brief": "brief" in raw or "rhythm" in raw, "repos": bool(cfg["repos"]) or raw.get("repos") == [],
          "schedule": all(osal.current().schedule_status().values())}
     todo = [k for k in STEPS if not s[k]]
     return {"home": str(config.home()), "steps": [{"step": k, "title": t, "done": s[k]} for k, t in STEPS.items()], "next": todo[0] if todo else None,
@@ -130,9 +131,22 @@ def schedule() -> dict:
         raise RuntimeError(f"先完成：{'、'.join(lack)}")
     if install.current() == "":
         raise RuntimeError("引擎还没安装到本机，请通过插件命令运行一次")
-    b = cfg["brief"]
-    osal.current().schedule(install.launcher(), cfg["poll_seconds"], b["time"], b["weekdays"])
+    clock.reset()                                     # 从现在算起，今天已经过去的时间点不补
+    osal.current().schedule(jobs())
     return osal.current().schedule_status()
+
+
+def jobs() -> dict[str, list[str]]:
+    return {"poll": [*install.launcher(), "poll", "--due"], "collect": [*install.launcher(), "collect", "--due"]}
+
+
+def refresh_schedule() -> bool:
+    """引擎升级后，已经在跑的定时任务如果还是旧的登记方式，就重新登记。"""
+    o = osal.current()
+    if not any(o.schedule_status().values()) or o.schedule_current(jobs()):
+        return False
+    schedule()
+    return True
 
 
 def doctor() -> list[tuple[bool, str, str]]:
@@ -156,6 +170,10 @@ def doctor() -> list[tuple[bool, str, str]]:
         add(f"仓库 {r['name']}", lambda r=r: ((Path(r["path"]) / ".git").exists(), r["path"]))
     st = osal.current().schedule_status()
     out.append((all(st.values()), "定时任务", "，".join(f"{k} {'已启动' if v else '没启动'}" for k, v in st.items())))
+    if all(st.values()):
+        add("到点检查", clock.health)
+    for line in rhythm.describe(cfg, n=3):
+        out.append((True, "节奏", line))
     c = config.read_json(config.home() / "state" / "collect.json", {})
     out.append((True, "上次采集", c.get("last_ok", "还没有跑过")))
     log = config.home() / "state" / "foreman.log"

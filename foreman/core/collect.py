@@ -4,23 +4,24 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .. import config, lark, sources
+from .. import config, lark, rhythm, sources
 from ..agents.base import Caps
 from ..boards.base import LANE_DONE, LANE_SUGGEST, PRIORITIES, TYPES
 from ..prompts import fill
 from ..sources.base import Ctx
 from ..sources.feishu_chat import FeishuChat, sent_at
 from ..util import clip, log, redact, write
-from . import brief, ledger
+from . import brief, clock, ledger, recap
 from .app import App
 
-KEEP_DAYS, REMIND_DAYS = 30, 30
+KEEP_DAYS, REMIND_DAYS, OPEN_DAYS = 30, 30, 3
 
 
 def _state(app: App) -> Path:
@@ -125,8 +126,42 @@ def verify(app: App, res: dict, now: datetime, shared: dict) -> tuple[list[dict]
             dropped.append((name, f"{seen['date']} 已提醒过"))
             continue
         kept.append(s)
-        new[mid or name] = {"事项": name, "date": f"{now:%Y-%m-%d}", "at": now.isoformat()}
+        new[mid or name] = {"事项": name, "date": f"{now:%Y-%m-%d}", "at": now.isoformat(), "链接": s.get("链接") or ""}
     return kept, dropped, new
+
+
+def still_open(app: App, now: datetime, shared: dict, skip: set[str]) -> list[dict]:
+    """近几天提醒过、现在仍没看到你处理的。只列能回原会话核实的，核实不了就不提，避免误报。"""
+    chat, out, cut = FeishuChat(), [], f"{now - timedelta(days=OPEN_DAYS):%Y-%m-%d}"
+    ctx = Ctx(now, now, app.home, app.cfg, {}, app.agent, shared, time.monotonic() + 600)
+    for mid, v in config.read_json(_reminded(app), {}).items():
+        if not mid.startswith("om_") or mid in skip or v["date"] < cut:
+            continue
+        try:
+            ask = chat.find(ctx, mid)
+            if ask and not chat.handled(ctx, ask):
+                out.append({"事项": v["事项"], "链接": ask.get("message_app_link") or v.get("链接"), "简述": f"{v['date'][5:]} 提醒过，还没看到你处理"})
+        except Exception as e:
+            log(f"复查「{v['事项']}」失败，这次不提：{e}")
+    return out
+
+
+# ---------------------------------------------------------------- 几份简报之间的衔接
+def _carry(app: App) -> Path:
+    return app.home / "state" / "carry.json"
+
+
+def hand_over(app: App, data: dict, held_self: list[dict]) -> None:
+    """这一份没设的板块如果别的简报有，内容留给那一份；上一份留下来的，在这里并进来。"""
+    mine = set(app.cfg["brief"]["sections"])
+    others = {s for b in app.cfg["rhythm"]["briefs"] if b.get("kind") != "recap" for s in rhythm.content(app.base_brief, b)["sections"]} - mine - {"overview"}
+    old = config.read_json(_carry(app), {})
+    open_ = {c["id"] for c in app.board.read() if not c["收起"] and c.get("状态") == LANE_SUGGEST} if any(k in old and k in mine for k in ("new", "revive")) else set()
+    for k in mine & set(old) - {"self"}:
+        have = {x.get("id") for x in data.get(k) or []}
+        data[k] = [x for x in old[k] if x.get("id") not in have and (k not in ("new", "revive") or x["id"] in open_)] + (data.get(k) or [])
+    left = {k: (old.get(k) or []) + (held_self if k == "self" else data.get(k) or []) for k in others}
+    config.write_json(_carry(app), {k: v[-50:] for k, v in left.items() if v})
 
 
 # ---------------------------------------------------------------- 写看板
@@ -173,16 +208,18 @@ def _preview(app: App, res: dict, cards: list[dict]) -> dict:
 
 # ---------------------------------------------------------------- 主流程
 def once(app: App, *, dry: bool = False, since: datetime | None = None, material: Path | None = None,
-         wait=None) -> brief.Note:
-    """dry：只生成预览，不写看板、不推送、不推进时间窗。material：用已有的材料目录重新提炼。"""
+         wait=None, entry: dict | None = None, now_: bool = False) -> brief.Note:
+    """entry：节奏里的哪一份（内容设置不同），不给就用通用设置。now_：到点的简报，免打扰时段也照发。
+    dry：只生成预览，不写看板、不推送、不推进时间窗。material：用已有的材料目录重新提炼。"""
     now = datetime.now().replace(microsecond=0)
+    app, base = copy.copy(app), app.cfg["brief"]
+    app.cfg, app.base_brief = {**app.cfg, "brief": rhythm.content(base, entry)}, base
     if material:
         meta = config.read_json(material / "来源.json", {})
         g = {"got": meta.get("got") or {}, "failed": meta.get("failed") or {}, "start": datetime.fromisoformat(meta["start"]) if meta.get("start") else now, "shared": {}}
         day = material
     else:
-        base = app.home / "data"
-        day = base / (f"{now:%Y-%m-%d}" + ("_预览" if dry else ""))
+        day = app.home / "data" / (f"{now:%Y-%m-%d}" + ("_预览" if dry else ""))
         if day.exists() and any(day.iterdir()):       # 同一天重跑：旧的保留，新的另起目录
             day = day.with_name(f"{day.name}_{now:%H%M%S}")
         day.mkdir(parents=True, exist_ok=True)
@@ -192,7 +229,12 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
     log(f"采集完成（{'预览，' if dry else ''}{day.name}）：" + "，".join(f"{names[k]} {v}" for k, v in g["got"].items()))
     cards = app.board.read()
     res = distill(app, day, g["start"], now, list(g["got"]), list(g["failed"]), cards)
+    show_self = "self" in app.cfg["brief"]["sections"]
+    if not dry and show_self:                         # 上一份没展示的，这里一起核实后展示
+        have = {(s.get("原消息id") or s.get("事项")) for s in res.get("self") or []}
+        res["self"] = [s for s in config.read_json(_carry(app), {}).get("self") or [] if (s.get("原消息id") or s.get("事项")) not in have] + (res.get("self") or [])
     kept, dropped, reminded = verify(app, res, now, g["shared"])
+    again = still_open(app, now, g["shared"], set(reminded)) if show_self and (entry or {}).get("still_open") else []
 
     warnings: list[str] = []
     data = _preview(app, res, cards) if dry else apply(app, res, app.board.read(), now)
@@ -209,18 +251,21 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         except Exception as e:
             log(f"调度盘点失败：{e}")
             warnings.append("调度盘点失败：" + clip(str(e), 80))
-    data.update(date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings,
-                self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept])
+        hand_over(app, data, kept)
+    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings,
+                self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept + again])
     note = brief.build(app, data)
     write(day / "简报.md", brief.as_text(note) + "\n\n---\n\n" + (res.get("brief") or "")
           + ("\n\n### 核实后去掉的「要你亲自处理」（上文如仍提到，以这里为准）\n" + "\n".join(f"- {n}：{w}" for n, w in dropped) if dropped else ""))
     if dry:
         return note
     config.write_json(app.home / "state" / "last_brief.json", data)
-    if app.notifier.send(note):                       # 真的发出去了才算提醒过
+    if (entry or {}).get("empty") == "skip" and not data["missing"] and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
+        log(f"「{entry['name']}」没有内容，按设置不发")
+    elif app.notifier.send(note, now=now_):           # 真的发出去了才算提醒过
         cut = f"{now - timedelta(days=REMIND_DAYS):%Y-%m-%d}"
         old = {k: v for k, v in config.read_json(_reminded(app), {}).items() if v["date"] >= cut}
-        if "self" in app.cfg["brief"]["sections"]:
+        if show_self:
             config.write_json(_reminded(app), {**old, **reminded})
     cleanup(app, now)
     log(f"采集收尾：新建议 {len(data['new'])}，进展 {len(data['updates'])}，本人事项 {len(kept)}（核实去掉 {len(dropped)}）")
@@ -236,7 +281,17 @@ def cleanup(app: App, now: datetime) -> None:
             pass
 
 
-def run(app: App, since: datetime | None = None, sleep=time.sleep) -> bool:
+def run_due(app: App, sleep=time.sleep) -> int:
+    """定时入口，每分钟一次：补发免打扰期间攒下的通知，再看有没有到点的简报。"""
+    app.notifier.flush()
+    got = clock.due_briefs(app.cfg)
+    for at, entry in got:
+        log(f"到点：{entry['name']}（{at:%m-%d %H:%M}）")
+        run(app, sleep=sleep, entry=entry)
+    return len(got)
+
+
+def run(app: App, since: datetime | None = None, sleep=time.sleep, entry: dict | None = None) -> bool:
     """定时入口：失败隔一会儿重试，最后仍失败才通知。"""
     lock = app.os.try_lock(app.home / "state" / "collect.lock")
     if not lock:
@@ -246,12 +301,15 @@ def run(app: App, since: datetime | None = None, sleep=time.sleep) -> bool:
         r = app.cfg["collect_retry"]
         for i in range(1, r["times"] + 1):
             try:
-                once(app, since=since, wait=sleep)
+                if entry and entry.get("kind") == "recap":
+                    recap.once(app, entry, now_=True)
+                else:
+                    once(app, since=since, wait=sleep, entry=entry, now_=bool(entry))
                 return True
             except Exception as e:
                 log(f"第 {i} 次采集失败：{type(e).__name__} {e}")
                 if i == r["times"]:
-                    app.notify(title="⚠️ 每日简报采集失败", body=clip(str(e), 150), kind="err", how=f"已重试 {i} 次；排查用 /foreman:doctor，修好后用 /foreman:brief 补跑")
+                    app.notify(title=f"⚠️ {(entry or rhythm.DAILY)['name']}没有出来", body=clip(str(e), 150), kind="err", how=f"已重试 {i} 次；在 Claude 里运行 /foreman:setup 说「简报没出来」来排查")
                     return False
                 sleep(r["wait_seconds"])
         return False

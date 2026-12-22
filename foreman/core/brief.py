@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from .. import rhythm
 from ..notify.base import Note
 from ..util import clip, redact, tidy
 from .app import App
@@ -12,6 +13,12 @@ HEADS = {"new": "🆕 新建议 {n} 条（在「建议」泳道，要做就拖�
          "updates": "📌 已有卡片有新进展", "done": "✅ 你已自己做完，已移到「完成」", "merged": "🔗 重复的建议已合并",
          "hints": "⚠️ 进行中的卡片疑似重复", "overview": "🧭 全局"}
 WHY = {"简要": 0, "标准": 40, "详细": 120}
+
+
+def title(entry: dict | None, now: datetime) -> str:
+    e = entry or rhythm.DAILY
+    icon = "📚" if e.get("kind") == "recap" else "☀️" if now.hour < 15 else "🌙"
+    return f"{icon} {e['name']} {now:%m-%d}" + (f" {now:%H:%M}" if len(e["at"]) > 1 else "")
 
 
 def build(app: App, data: dict) -> Note:
@@ -34,10 +41,10 @@ def build(app: App, data: dict) -> Note:
             secs.append((HEADS[k].format(n=len(rows)), rows))
     warn = [f"{t}今天没取到，下次会补上" for t in data.get("missing") or []] + list(data.get("warnings") or [])
     if warn:
-        secs.append(("⚠️ 今天的简报不完整", warn))
-    a, s = len(data.get("new") or []), len(data.get("self") or [])
-    return Note(title=f"☀️ 每日简报 {data.get('date') or format(datetime.now(), '%m-%d')}", sub=f"新建议 {a} · 要你处理 {s}" if a + s else "",
-                body="" if secs else "今天没有新建议，也没有需要你处理的事。", sections=secs)
+        secs.append(("⚠️ 这份简报不完整", warn))
+    a, s = (len(data.get(k) or []) if k in b["sections"] else 0 for k in ("new", "self"))
+    return Note(title=data.get("title") or title(None, datetime.now()), sub=" · ".join(f"{t} {n_}" for t, n_, k in (("新建议", a, "new"), ("要你处理", s, "self")) if k in b["sections"]) if a + s else "",
+                body="" if secs else "没有新内容，也没有需要你处理的事。", sections=secs)
 
 
 def as_text(note: Note) -> str:
@@ -47,7 +54,7 @@ def as_text(note: Note) -> str:
 
 
 SAMPLE = {
-    "date": "01-15",
+    "title": "☀️ 每日简报 01-15",
     "new": [{"标题": "给小王整理测试清单", "优先级": "P0", "说明": "小王周三开测，在等清单", "详述": "小王周三开始测试新版报表，昨天在项目群问清单什么时候能给，目前只有零散的聊天记录"},
             {"标题": "汇总本周用户反馈", "优先级": "P1", "说明": "周五例会要用", "详述": "周五例会第一个议题是用户反馈，素材散在三个群里，需要先归类"}],
     "self": [{"标题": "回复小李的排期问题", "链接": "https://example.com", "说明": "他昨天 17:20 问的，还没人回"}],

@@ -1,11 +1,11 @@
 ---
 name: sessions
 description: 列出主动助理（foreman）已经产生的卡片会话，查看 plan 和产物，或人工接管其中一张。用户说「看看卡片会话」「接管那张卡」「后台现在在做什么」时使用。
-argument-hint: "[卡片标题关键词]"
+user-invocable: false
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman:*), Read, AskUserQuestion
 ---
 
-下面 `FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`。用户给的关键词：$ARGUMENTS
+下面 `FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`，运行时写完整路径、一次只跑一条，不要赋给变量或和别的命令拼在一起，否则会多弹授权。用户给的关键词：$ARGUMENTS
 
 1. 运行 `FM cards --json`。没有结果就说明还没有卡片交给过 agent，结束。
 2. 用一张简短的表列给用户：标题、泳道、现在的状态（后台运行中 / 人工接管中 / 进度）、最近活动。有关键词就只列匹配的。
@@ -18,3 +18,5 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman:*), Read, A
    - **只看 plan 和产物**：读 `目录` 下的 plan_v*.md（最新一版）和 产物.html，概括给用户，并给出文件绝对路径。不改任何东西。
 
 不要替用户决定接管哪张，也不要在这里直接修改卡片目录里的文件。
+
+用户看不到这个命令：需要他再来一次时，告诉他直接说想做什么，不要让他输入斜杠命令。
