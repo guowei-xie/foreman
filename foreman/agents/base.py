@@ -47,9 +47,9 @@ class Agent:
         """正被人打开的会话：{会话 ID: 在哪打开}。"""
         return {}
 
-    def open_session(self, session: str, cwd: Path, where: str) -> bool:
-        """where: terminal / desktop。打不开返回 False。"""
-        return False
+    def open_session(self, session: str, cwd: Path, where: str) -> str:
+        """where: terminal / desktop。返回开在了哪里（给人看），打不开返回空串。"""
+        return ""
 
     def manual_open(self, session: str, cwd: Path) -> str:
         """给人看的手动打开方法。"""

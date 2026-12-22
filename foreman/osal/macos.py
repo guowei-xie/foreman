@@ -5,6 +5,7 @@ import hashlib
 import os
 import plistlib
 import shlex
+import shutil
 import signal
 import subprocess
 from datetime import datetime
@@ -14,6 +15,46 @@ from .. import config
 from .base import OS
 
 AGENTS = Path("~/Library/LaunchAgents").expanduser()
+
+
+SCRIPTS = {
+    "Apple_Terminal": 'tell application "Terminal"\nactivate\ndo script "%s"\nend tell',
+    "iTerm.app": """tell application "iTerm"
+activate
+if (count of windows) = 0 then
+create window with default profile
+else
+tell current window to create tab with default profile
+end if
+tell current session of current window to write text "%s"
+end tell""",
+    "ghostty": """tell application "Ghostty"
+activate
+set cfg to new surface configuration
+set initial input of cfg to "%s" & linefeed
+if (count of windows) = 0 then
+new window with configuration cfg
+else
+new tab in front window with configuration cfg
+end if
+end tell""",
+}
+
+
+def _ok(argv: list[str]) -> bool:
+    try:
+        return subprocess.run(argv, capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _escaped(text: str) -> str:
+    """放进 AppleScript 双引号字符串里。"""
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _osascript(script: str) -> bool:
+    return _ok(["/usr/bin/osascript", "-e", script])
 
 
 class MacOS(OS):
@@ -45,14 +86,23 @@ class MacOS(OS):
         except ValueError:
             return None
 
-    def open_terminal(self, argv: list[str], cwd: Path) -> bool:
+    def open_terminal(self, argv: list[str], cwd: Path) -> str:
+        """在当前所在的终端里开新标签；认不出是哪个终端，或没开成，就用系统自带的「终端」。"""
         line = f"cd {shlex.quote(str(cwd))} && {shlex.join(argv)}"
-        esc = line.replace("\\", "\\\\").replace('"', '\\"')
-        script = f'tell application "Terminal"\nactivate\ndo script "{esc}"\nend tell'
-        try:
-            return subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, timeout=30).returncode == 0
-        except subprocess.TimeoutExpired:
-            return False
+        esc = _escaped(line)
+        app = os.environ.get("TERM_PROGRAM", "")
+        if app == "rex" and self._rex(argv, cwd):
+            return "Rex 的新标签"
+        for name, label in (("iTerm.app", "iTerm 的新标签"), ("ghostty", "Ghostty 的新标签")):
+            if app == name and _osascript(SCRIPTS[name] % esc):
+                return label
+        return "新的「终端」窗口" if _osascript(SCRIPTS["Apple_Terminal"] % esc) else ""
+
+    @staticmethod
+    def _rex(argv: list[str], cwd: Path) -> bool:
+        cli = shutil.which("rex") or os.path.join(os.environ.get("REX_BIN_DIR", ""), "rex")
+        # --interactive：读 ~/.zshrc 之类，和用户自己开的标签环境一致
+        return _ok([cli, "run", "--interactive", "--cwd", str(cwd), "--json", "--", *argv])
 
     def open_url(self, url: str) -> bool:
         return subprocess.run(["/usr/bin/open", url], capture_output=True).returncode == 0

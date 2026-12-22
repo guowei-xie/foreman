@@ -70,7 +70,7 @@ export function outcome(action: Action, stdout: string): string {
   }
   if (action.key === 'take' || action.key === 'stop') {
     return r['已打开']
-      ? '已接管，会话已打开。第一次在这个目录打开时，Claude 会问是否信任此文件夹，要你自己选「是」。做完后回到 /cards 交还。'
+      ? `已接管，会话已在${String(r['打开在'] || '新窗口')}打开。第一次在这个目录打开时，Claude 会问是否信任此文件夹，要你自己选「是」。做完后回到 /cards 交还。`
       : `已接管，但没能自动打开会话。请手动打开：\n${String(r['手动打开'] ?? '')}`
   }
   if (action.key === 'product' || action.key === 'board') {

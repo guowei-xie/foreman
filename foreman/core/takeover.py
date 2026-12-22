@@ -173,8 +173,8 @@ def take(app: App, cid: str, *, stop: bool = False, where: str | None = None, op
     finally:
         lock.close()
     cwd, where = app.cwd(st), where or app.agent.host()
-    ok = app.agent.open_session(st["session"], cwd, where) if open_ else False
-    return {"标题": card["标题"], "会话": st["session"], "已打开": ok, "位置": where, "手动打开": app.agent.manual_open(st["session"], cwd),
+    at = app.agent.open_session(st["session"], cwd, where) if open_ else ""
+    return {"标题": card["标题"], "会话": st["session"], "已打开": bool(at), "打开在": at, "位置": where, "手动打开": app.agent.manual_open(st["session"], cwd),
             "目录": str(app.work(cid, st))}
 
 

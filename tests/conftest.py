@@ -60,7 +60,7 @@ class FakeAgent(Agent):
 
     def open_session(self, session, cwd, where):
         self.launched.append((session, where))
-        return True
+        return "新窗口"
 
     def manual_open(self, session, cwd):
         return f"打开 {session}"

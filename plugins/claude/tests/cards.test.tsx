@@ -41,7 +41,7 @@ function engine(on: any, answer: (argv: string[]) => { exitCode: number; stdout?
 }
 
 const ok = (x: unknown) => ({ exitCode: 0, stdout: JSON.stringify(x) })
-const listing = (argv: string[]) => (argv[0] === 'cards' ? ok(ROWS) : ok({ 已打开: true }))
+const listing = (argv: string[]) => (argv[0] === 'cards' ? ok(ROWS) : ok({ 已打开: true, 打开在: 'Rex 的新标签' }))
 
 test('选一张卡，接管，结果写明要做什么', async ($, on) => {
   const ran = engine(on, listing)
@@ -51,7 +51,7 @@ test('选一张卡，接管，结果写明要做什么', async ($, on) => {
   await ui.press({ key: 'card-a' })
   await ui.press({ key: 'take' })
   expect(ran).toEqual([['cards', '--json'], ['take', 'a', '--where', 'terminal']])
-  expect((await ui.find({ type: 'Text', text: /已接管/ }))?.text).toMatch(/信任此文件夹/)
+  expect((await ui.find({ type: 'Text', text: /已接管/ }))?.text).toMatch(/在Rex 的新标签打开.*信任此文件夹/)
   await ui.unmount()
 })
 

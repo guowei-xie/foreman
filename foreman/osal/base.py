@@ -31,7 +31,8 @@ class OS:
         """进程启动时间（时间戳）；进程不在则 None。用来识别 pid 被复用。"""
         raise NotImplementedError
 
-    def open_terminal(self, argv: list[str], cwd: Path) -> bool:
+    def open_terminal(self, argv: list[str], cwd: Path) -> str:
+        """返回开在了哪里（给人看），没开成返回空串。"""
         raise NotImplementedError
 
     def open_url(self, url: str) -> bool:

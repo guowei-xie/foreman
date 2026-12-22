@@ -146,9 +146,9 @@ class Claude(Agent):
     def host(self) -> str:
         return "desktop" if "desktop" in os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") else "terminal"
 
-    def open_session(self, session: str, cwd: Path, where: str) -> bool:
+    def open_session(self, session: str, cwd: Path, where: str) -> str:
         if where == "desktop":
-            return self.os.open_url(f"claude://resume?session={session}")
+            return "Claude 桌面端" if self.os.open_url(f"claude://resume?session={session}") else ""
         return self.os.open_terminal([self.binary(), "--resume", session], cwd)
 
     def manual_open(self, session: str, cwd: Path) -> str:
