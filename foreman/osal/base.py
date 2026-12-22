@@ -1,0 +1,47 @@
+"""操作系统差异都收在这里：定时任务、文件锁、进程、打开终端。"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+
+class OS:
+    name = "base"
+
+    def try_lock(self, path: Path):
+        """拿到返回句柄（close() 即释放），拿不到返回 None。进程退出时系统自动释放。"""
+        raise NotImplementedError
+
+    def lock(self, path: Path, wait: float):
+        end = time.monotonic() + wait
+        while (h := self.try_lock(path)) is None:
+            if time.monotonic() >= end:
+                raise RuntimeError(f"等待 {path.name} 释放超时（{int(wait / 60)} 分钟）")
+            time.sleep(min(5, max(0.05, wait / 100)))
+        return h
+
+    def popen_args(self) -> dict:
+        """让子进程自成一组，方便整组停止。"""
+        raise NotImplementedError
+
+    def kill_tree(self, pid: int) -> None:
+        raise NotImplementedError
+
+    def started_at(self, pid: int) -> float | None:
+        """进程启动时间（时间戳）；进程不在则 None。用来识别 pid 被复用。"""
+        raise NotImplementedError
+
+    def open_terminal(self, argv: list[str], cwd: Path) -> bool:
+        raise NotImplementedError
+
+    def open_url(self, url: str) -> bool:
+        raise NotImplementedError
+
+    def schedule(self, launcher: list[str], poll_seconds: int, at: str, weekdays: list[int]) -> None:
+        raise NotImplementedError
+
+    def unschedule(self) -> None:
+        raise NotImplementedError
+
+    def schedule_status(self) -> dict[str, bool]:
+        raise NotImplementedError

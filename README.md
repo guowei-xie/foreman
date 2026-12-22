@@ -1,0 +1,76 @@
+# foreman 主动助理
+
+每天早上读一遍你勾选的信息源（飞书聊天、会议纪要、日程、本机 Agent 会话等），挑出「可以交给 agent 做」的事放到你的飞书看板上，并发一份简报。你把卡片拖到「交给 agent」，它先出方案，你批准后才执行，做完把产物交回看板。任何一张卡的会话都可以随时人工接管，改完再交还给后台。
+
+它不会代你发消息、审批、分享文档，也不会推送或合并代码。
+
+> 目前支持 macOS + Claude Code + 飞书。Windows 还没有在真机上验证，暂不支持。
+
+## 安装
+
+在 Claude Code 里：
+
+```
+/plugin marketplace add <本仓库地址>
+/plugin install foreman@foreman
+/foreman:setup
+```
+
+向导会带你完成环境检查、飞书授权、选信息源、建看板、接通知、设简报和定时任务。中断了重新运行 `/foreman:setup` 会接着做。
+
+需要：Python 3.10+、[lark-cli](https://www.npmjs.com/package/@larksuite/cli)、Claude Code。引擎只用 Python 标准库。
+
+## 命令
+
+| 命令 | 作用 |
+|---|---|
+| `/foreman:setup` | 安装向导，也用来重做某一步 |
+| `/foreman:cards` | 列出卡片会话，看方案和产物，或接管 |
+| `/foreman:handback` | 把接管的卡交还：已完成 / 按我改的继续 / 重新出方案 |
+| `/foreman:config` | 改信息源、简报、忽略规则、岗位、代码仓库 |
+| `/foreman:brief` | 立即出一份简报，默认只预览 |
+| `/foreman:doctor` | 体检 |
+
+## 看板怎么用
+
+唯一的触发动作是把卡片拖到「交给 agent」：
+
+| 卡片在哪一步 | 写了「我的反馈」再拖 | 直接拖 |
+|---|---|---|
+| 建议 | 出方案，反馈当补充要求 | 出方案 |
+| 审核 plan | 按意见改方案 | 批准，开始执行 |
+| 回答问题 | 带着回答继续 | 按它推荐的继续 |
+| 出错 | 带着说明重试 | 重试 |
+| 完成 | 按意见返工 | 退回，提示先写反馈 |
+
+## 数据与权限
+
+- 所有数据在本机 `~/.foreman`：配置、口令（仅本人可读）、材料（30 天后删除）、卡片产物。材料先脱敏再落盘，由你自己的 Claude 账号处理。
+- 后台会话不加载你的全局权限设置，只能用清单里的命令：出方案阶段只读；执行阶段只能写这张卡自己的目录，代码只能改登记过的仓库的独立 worktree。
+- 执行阶段放行了 `python3`，理论上能绕过命令清单，所以请认真审方案。
+- 人工接管打开的会话用的是你自己的 Claude 权限设置，不受这份清单约束。
+
+## 结构
+
+```
+plugins/claude/   Claude 外壳：斜杠命令和向导，不含业务逻辑
+foreman/core/     卡片流转、接管、采集、简报、台账
+foreman/agents/   Agent 适配器（目前只有 claude）
+foreman/boards/   看板适配器（目前只有飞书多维表格）
+foreman/notify/   通知适配器（目前只有飞书群机器人）
+foreman/sources/  信息源
+foreman/osal/     操作系统差异：定时、锁、进程、终端
+foreman/prompts/  提示词模板
+```
+
+接入另一个 Agent：实现 `foreman/agents/base.py` 的 `Agent`，在 `agents/__init__.py` 登记，再给它写一层命令外壳。核心只传「需要哪些能力」（`Caps`）；不能在程序层面限制权限的 Agent 要把 `enforces_caps` 设为 `False`，这样它只会出方案、不会执行。
+
+## 开发
+
+```
+git config core.hooksPath .githooks     # 提交前自动做隐私检查
+python -m pytest -q
+python scripts/check_private.py --history
+```
+
+仓库里不得出现任何公司或个人信息。自己的公司名、人名等词写进本机的 `.private-words`（每行一个，已忽略），检查时会一起拦。

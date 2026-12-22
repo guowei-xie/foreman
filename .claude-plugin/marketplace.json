@@ -1,0 +1,6 @@
+{
+  "name": "foreman",
+  "description": "主动助理 foreman：每天汇总信息、给出可交给 agent 的建议，批准后在后台执行",
+  "owner": {"name": "foreman contributors"},
+  "plugins": [{"name": "foreman", "source": "./", "description": "主动助理：信息汇总、任务看板、后台执行、人工接管"}]
+}

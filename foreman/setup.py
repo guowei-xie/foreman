@@ -1,0 +1,166 @@
+"""安装步骤。每步都能单独重跑，已完成的会自动识别；交互由外壳（如 /foreman:setup）负责，这里只做事和报状态。"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from . import agents, boards, config, install, lark, notify, osal, sources
+from .boards.feishu import SCOPES as BOARD_SCOPES, provision
+from .notify.base import Note
+
+STEPS = {"env": "检查运行环境", "consent": "同意读取范围", "profile": "岗位和职责", "sources": "选择信息源", "lark": "飞书授权",
+         "board": "建看板", "notify": "通知机器人", "brief": "简报设置", "repos": "代码仓库（可选）", "schedule": "定时运行"}
+DOC_SCOPES = ("docx:document:create", "docx:document:write_only", "docx:document:readonly")
+
+
+def scopes(cfg: dict) -> list[str]:
+    """看板必需 + 新建云文档 + 所选来源需要的。"""
+    out = [*BOARD_SCOPES, *DOC_SCOPES]
+    for s in sources.enabled(cfg):
+        out += s.scopes
+    return list(dict.fromkeys(out))
+
+
+def check_env(cfg: dict) -> dict:
+    out = {"python": {"ok": sys.version_info >= (3, 10), "info": sys.version.split()[0]}}
+    try:
+        out["agent"] = {"ok": True, "info": agents.get(cfg).check()}
+    except Exception as e:
+        out["agent"] = {"ok": False, "info": str(e)[:200]}
+    out["lark-cli"] = {"ok": bool(shutil.which("lark-cli")), "info": shutil.which("lark-cli") or "没装：npm install -g @larksuite/cli"}
+    return out
+
+
+def check_lark(cfg: dict) -> dict:
+    if not shutil.which("lark-cli"):
+        return {"ok": False, "need": "install", "info": "还没装 lark-cli"}
+    st = lark.call(["auth", "status", "--json", "--verify"], retries=1, timeout=60, as_user=False)
+    text = json.dumps(st, ensure_ascii=False)
+    if "not configured" in text or "config init" in text:
+        return {"ok": False, "need": "config", "info": "还没有配置飞书应用"}
+    r = lark.call(["auth", "check", "--scope", " ".join(scopes(cfg)), "--json"], retries=1, timeout=60, as_user=False)
+    d = r.get("data") if isinstance(r.get("data"), dict) else r
+    miss = d.get("missing") or []
+    if d.get("ok") is True and not miss:
+        return {"ok": True, "info": "授权齐全"}
+    if not miss:
+        return {"ok": False, "need": "login", "info": str((r.get("error") or {}).get("message") or r)[:300], "missing": scopes(cfg)}
+    return {"ok": False, "need": "login", "info": f"还缺 {len(miss)} 项权限", "missing": miss}
+
+
+def status(deep: bool = True) -> dict:
+    """每步：done / todo / optional。"""
+    raw, cfg = config.raw(), config.load()
+    env = check_env(cfg)
+    lk = check_lark(cfg) if deep else {"ok": None}
+    s = {"env": all(v["ok"] for v in env.values()), "consent": bool(cfg["consent"]), "profile": bool(cfg["profile"]["role"]),
+         "sources": bool(raw.get("sources")), "lark": lk["ok"], "board": bool(cfg["board"].get("url")),
+         "notify": bool(config.secrets().get("feishu_webhook")), "brief": "brief" in raw, "repos": bool(cfg["repos"]) or raw.get("repos") == [],
+         "schedule": all(osal.current().schedule_status().values())}
+    todo = [k for k in STEPS if not s[k]]
+    return {"home": str(config.home()), "steps": [{"step": k, "title": t, "done": s[k]} for k, t in STEPS.items()], "next": todo[0] if todo else None,
+            "env": env, "lark": lk}
+
+
+def recommend(role: str) -> dict[str, bool]:
+    """按岗位给信息源的推荐勾选。"""
+    dev = bool(re.search(r"开发|工程|技术|研发|数据|算法|测试|运维|dev|engineer", role, re.I))
+    return {s.name: s.default if s.name != "local_repos" else dev for s in sources.BUILTIN}
+
+
+def list_sources(cfg: dict) -> list[dict]:
+    on, rec = {s.name for s in sources.enabled(cfg)}, recommend(cfg["profile"]["role"])
+    return [{"name": s.name, "title": s.title, "desc": s.desc, "enabled": s.name in on, "recommended": rec[s.name],
+             "needs": list(s.needs), "scopes": list(s.scopes)} for s in sources.BUILTIN]
+
+
+def set_sources(names: list[str]) -> dict:
+    known = {s.name: s for s in sources.BUILTIN}
+    bad = [n for n in names if n not in known]
+    if bad:
+        raise ValueError(f"没有这些信息源：{bad}；可选：{list(known)}")
+    for n in names:
+        lack = [d for d in known[n].needs if d not in names]
+        if lack:
+            raise ValueError(f"「{known[n].title}」要和「{'、'.join(known[d].title for d in lack)}」一起开")
+    return config.update({"sources": {n: {"enabled": n in names} for n in known}})
+
+
+def consent() -> None:
+    config.update({"consent": f"{datetime.now():%Y-%m-%d %H:%M}"})
+
+
+def board(name: str = "主动助理") -> dict:
+    return provision(name, config.load()["board"], lambda b: config.update({"board": b}))
+
+
+def set_webhook(url: str, secret: str = "") -> None:
+    if not re.fullmatch(r"https://open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook/[\w-]+", url):
+        raise ValueError("这不像飞书群机器人的地址，应以 https://open.feishu.cn/open-apis/bot/v2/hook/ 开头")
+    config.set_secret("feishu_webhook", url)
+    config.set_secret("feishu_webhook_secret", secret)
+
+
+def test_notify() -> bool:
+    cfg = config.load()
+    b = boards.get(cfg) if cfg["board"].get("url") else None
+    return notify.get(cfg, b).send(Note(title="👋 主动助理已接通", body="以后每日简报、待你审核的方案和交付结果都会发到这里。", kind="done"))
+
+
+def add_repo(path: str, name: str = "", base: str = "", test: list[str] | None = None, test_dir: str = "") -> dict:
+    from .sources.base import git
+    p = Path(path).expanduser().resolve()
+    if git(str(p), "rev-parse", "--is-inside-work-tree").strip() != "true":
+        raise ValueError(f"不是 git 仓库：{p}")
+    base = base or git(str(p), "branch", "--show-current").strip()
+    if git(str(p), "rev-parse", "--verify", "--quiet", base).startswith("（失败"):
+        raise ValueError(f"仓库里没有这个分支：{base}")
+    item = {"name": name or p.name, "path": str(p), "base": base, "test": test or [], "test_dir": test_dir}
+    return config.update({"repos": [r for r in config.load()["repos"] if r["path"] != str(p)] + [item]})
+
+
+def schedule() -> dict:
+    cfg = config.load()
+    lack = [k for k, ok in (("看板", cfg["board"].get("url")), ("读取同意", cfg["consent"])) if not ok]
+    if lack:
+        raise RuntimeError(f"先完成：{'、'.join(lack)}")
+    if install.current() == "":
+        raise RuntimeError("引擎还没安装到本机，请通过插件命令运行一次")
+    b = cfg["brief"]
+    osal.current().schedule(install.launcher(), cfg["poll_seconds"], b["time"], b["weekdays"])
+    return osal.current().schedule_status()
+
+
+def doctor() -> list[tuple[bool, str, str]]:
+    """逐项体检：(是否正常, 项目, 说明)。"""
+    cfg, out = config.load(), []
+
+    def add(name, fn):
+        try:
+            r = fn()
+            out.append((r[0], name, r[1]) if isinstance(r, tuple) else (True, name, str(r or "正常")))
+        except Exception as e:
+            out.append((False, name, str(e)[:200]))
+    for k, v in check_env(cfg).items():
+        out.append((v["ok"], k, v["info"]))
+    lk = check_lark(cfg)
+    out.append((bool(lk["ok"]), "飞书授权", lk["info"]))
+    add("看板", lambda: f"能读，{len(boards.get(cfg).read())} 张卡片")
+    add("通知", lambda: (bool(config.secrets().get("feishu_webhook")), "已配置（不发测试消息）" if config.secrets().get("feishu_webhook") else "没有配置机器人"))
+    add("配置", lambda: config.validate(cfg))
+    for r in cfg["repos"]:
+        add(f"仓库 {r['name']}", lambda r=r: ((Path(r["path"]) / ".git").exists(), r["path"]))
+    st = osal.current().schedule_status()
+    out.append((all(st.values()), "定时任务", "，".join(f"{k} {'已启动' if v else '没启动'}" for k, v in st.items())))
+    c = config.read_json(config.home() / "state" / "collect.json", {})
+    out.append((True, "上次采集", c.get("last_ok", "还没有跑过")))
+    log = config.home() / "state" / "foreman.log"
+    if log.exists():
+        lines = log.read_text("utf-8", errors="replace").splitlines()[-500:]
+        den = [l for l in lines if "权限拒绝" in l]
+        out.append((True, "被拒绝的操作", f"近期 {len(den)} 次" + (f"，最近：{den[-1][:160]}" if den else "")))
+    return out

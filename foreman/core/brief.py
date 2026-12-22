@@ -1,0 +1,56 @@
+"""简报：板块、顺序、详略、条数由配置决定，排版统一在这里生成。"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from ..notify.base import Note
+from ..util import clip, redact, tidy
+from .app import App
+
+HEADS = {"new": "🆕 新建议 {n} 条（在「建议」泳道，要做就拖到「交给 agent」）", "self": "🙋 要你亲自处理", "revive": "🔁 搁置后又有新变化，已放回「建议」",
+         "updates": "📌 已有卡片有新进展", "done": "✅ 你已自己做完，已移到「完成」", "merged": "🔗 重复的建议已合并",
+         "hints": "⚠️ 进行中的卡片疑似重复", "overview": "🧭 全局"}
+WHY = {"简要": 0, "标准": 40, "详细": 120}
+
+
+def build(app: App, data: dict) -> Note:
+    """data：collect 整理好的结果。每条 = {标题, id?, 链接?, 优先级?, 说明, 详述?}"""
+    b = app.cfg["brief"]
+    n = WHY[b["detail"]]
+
+    def row(x: dict) -> str:
+        url = app.board.url(x["id"]) if x.get("id") else ""
+        why = x.get("详述") if b["detail"] == "详细" and x.get("详述") else x.get("说明")
+        why = clip(tidy(why or "").replace("\n", " "), n) if n else ""
+        return redact((f"**{x['优先级']}** " if x.get("优先级") else "") + (f"[{x['标题']}]({url})" if url else x["标题"])
+                      + (f"　[打开]({x['链接']})" if x.get("链接") else "") + (f"　<font color='grey'>{why}</font>" if why else ""))
+
+    secs = []
+    for k in b["sections"]:
+        rows = [redact(clip(tidy(data["overview"]).replace("\n", " "), 160))] if k == "overview" and data.get("overview") else \
+            [row(x) for x in data.get(k) or []] if k != "overview" else []
+        if rows:
+            secs.append((HEADS[k].format(n=len(rows)), rows))
+    warn = [f"{t}今天没取到，下次会补上" for t in data.get("missing") or []] + list(data.get("warnings") or [])
+    if warn:
+        secs.append(("⚠️ 今天的简报不完整", warn))
+    a, s = len(data.get("new") or []), len(data.get("self") or [])
+    return Note(title=f"☀️ 每日简报 {data.get('date') or format(datetime.now(), '%m-%d')}", sub=f"新建议 {a} · 要你处理 {s}" if a + s else "",
+                body="" if secs else "今天没有新建议，也没有需要你处理的事。", sections=secs)
+
+
+def as_text(note: Note) -> str:
+    """终端里预览用。"""
+    return "\n\n".join(x for x in (f"# {note.title}" + (f"\n{note.sub}" if note.sub else ""), note.body,
+                                  *(f"## {h}\n" + "\n".join(f"- {r}" for r in rows) for h, rows in note.sections)) if x)
+
+
+SAMPLE = {
+    "date": "01-15",
+    "new": [{"标题": "给小王整理测试清单", "优先级": "P0", "说明": "小王周三开测，在等清单", "详述": "小王周三开始测试新版报表，昨天在项目群问清单什么时候能给，目前只有零散的聊天记录"},
+            {"标题": "汇总本周用户反馈", "优先级": "P1", "说明": "周五例会要用", "详述": "周五例会第一个议题是用户反馈，素材散在三个群里，需要先归类"}],
+    "self": [{"标题": "回复小李的排期问题", "链接": "https://example.com", "说明": "他昨天 17:20 问的，还没人回"}],
+    "updates": [{"标题": "对比两个供应商报价", "说明": "供应商 B 发来了新报价单"}],
+    "revive": [], "done": [{"标题": "更新值班表", "说明": "你昨天已发到群里"}],
+    "merged": [], "hints": [], "overview": "测试相关的事扎堆在周三前，建议先推测试清单；供应商对比可以放到周四。",
+}
