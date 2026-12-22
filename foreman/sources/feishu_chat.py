@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
 
 from ..util import log
 from .base import Ctx, Source, iso
 
+PAGE_GAP = 1.0          # 翻页间隔（秒），避免触发限频
 RECENT_DAYS = 3        # 「你是不是已经回过」回看天数
 
 
@@ -18,10 +20,21 @@ class FeishuChat(Source):
     timeout = 1200
 
     def _search(self, ctx: Ctx, start: datetime, pages: int, *extra: str) -> list[dict]:
-        d = ctx.need(["im", "+messages-search", "--query", "", "--start", iso(start), "--end", iso(ctx.now),
-                      "--page-all", "--page-limit", str(pages), "--page-size", "50", *extra], "拉聊天")
+        # 自己逐页取，不用 --page-all：消息多时它连发请求会中途限频，前面取到的也全部作废
+        ms, token = [], ""
+        for i in range(pages):
+            if i:
+                time.sleep(PAGE_GAP)
+            d = ctx.need(["im", "+messages-search", "--query", "", "--start", iso(start), "--end", iso(ctx.now), "--page-size", "50",
+                          *(["--page-token", token] if token else []), *extra], "拉聊天")
+            ms += d.get("messages", [])
+            token = d.get("page_token") or ""
+            if not d.get("has_more") or not token:
+                break
+        else:
+            log(f"聊天超过 {pages * 50} 条，更早的没有取")
         black = set(ctx.cfg["chat_blacklist"])
-        return [m for m in d.get("messages", []) if not m.get("deleted") and m.get("msg_type") != "sticker"
+        return [m for m in ms if not m.get("deleted") and m.get("msg_type") != "sticker"
                 and m.get("chat_name") not in black and m.get("chat_id") not in black]
 
     def collect(self, ctx: Ctx) -> str:

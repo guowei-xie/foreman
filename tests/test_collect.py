@@ -150,3 +150,23 @@ def test_preference_reaches_prompt_but_not_rules(app, srcs):
     p = app.agent.runs[0]["prompt"]
     assert "多关注客户 A" in p and "审批提醒" in p and "产品经理" in p and "最多 1 条" in p
     assert p.index("多关注客户 A") < p.index("===JSON==="), "输出格式写在偏好之后，以格式为准"
+
+
+def test_chat_pages_are_fetched_one_by_one(app, monkeypatch, tmp_path):
+    import time
+    from foreman.sources import feishu_chat
+    from foreman.sources.base import Ctx
+    monkeypatch.setattr(feishu_chat, "PAGE_GAP", 0)
+    seen = []
+
+    def call(args, **k):
+        assert "--page-all" not in args
+        tok = args[args.index("--page-token") + 1] if "--page-token" in args else ""
+        seen.append(tok)
+        return {"ok": True, "data": {"messages": [{"message_id": f"m{tok}", "chat_name": "大群" if tok == "t1" else "项目群"}],
+                                     "has_more": len(seen) < 3, "page_token": f"t{len(seen)}"}}
+    monkeypatch.setattr(lark, "call", call)
+    app.cfg["chat_blacklist"] = ["大群"]
+    now = datetime.now()
+    ctx = Ctx(now, now, tmp_path, app.cfg, {}, app.agent, {}, time.monotonic() + 60)
+    assert [m["message_id"] for m in FeishuChat()._search(ctx, now, 10)] == ["m", "mt2"] and seen == ["", "t1", "t2"]
