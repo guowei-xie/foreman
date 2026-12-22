@@ -2,6 +2,7 @@
 
 接管：卡片标「人工接管中」，后台不再碰它。没用命令、直接打开会话的，检测到后同样算接管（自动接管），
       会话关掉时自动恢复原状；用命令接管的必须用命令交还。
+取消：误接管时恢复原状，后台不运行。
 交还：done 整理产物并交付 / continue 按你改的继续执行 / replan 重新出 plan。
       后台从原会话分出新会话继续，所以不必先关窗口，也不会两边同时写一个会话。
 """
@@ -16,6 +17,7 @@ from ..util import log
 from .app import App
 
 MODES = {"done": "已完成，整理产物并交付", "continue": "按你改的继续执行", "replan": "重新出 plan"}
+PRODUCT = "产物.html"
 NEXT = "你正在接管：做完后用 /foreman:handback 交还"
 
 
@@ -30,6 +32,37 @@ def _mark(app: App, card: dict, st: dict, auto: bool, where: str = "") -> None:
     app.board.update(card["id"], {"状态": LANE_ME, "进度": P_TAKEN,
                                   "下一步": f"会话正在{where}打开着，后台已暂停；关掉会话或用 /foreman:handback 交还后继续" if auto else NEXT})
     log(f"{card['id']} {'检测到会话被打开，自动' if auto else ''}转为人工接管")
+
+
+def _restore(app: App, cid: str, st: dict) -> None:
+    """撤掉接管，卡片回到接管前的泳道和进度。"""
+    t = st.pop("takeover")
+    app.save(cid, st)
+    try:
+        app.board.update(cid, {"状态": t["lane"], "进度": t["progress"], "下一步": t.get("next")})
+    except Exception:
+        st["takeover"] = t
+        app.save(cid, st)
+        raise
+
+
+def cancel(app: App, cid: str) -> dict:
+    """误接管时用：恢复原状，后台不会因此运行。"""
+    lock = app.card_lock(cid)
+    if not lock:
+        raise Refused("后台正在处理这张卡，请稍后再试")
+    try:
+        card, st = _card(app, cid), app.state(cid)
+        if not st.get("takeover"):
+            raise Refused("这张卡不在人工接管中")
+        t = st["takeover"]
+        if app.agent.occupied().get(st.get("session") or "") and t["lane"] == LANE_ME:
+            raise Refused("这张卡的会话还开着，会被再次识别为接管。请先关掉会话再取消")
+        _restore(app, cid, st)
+        log(f"{cid} 已取消接管")
+        return {"标题": card["标题"], "泳道": t["lane"], "进度": t["progress"]}
+    finally:
+        lock.close()
 
 
 def blocks(app: App, card: dict, st: dict) -> bool:
@@ -70,9 +103,7 @@ def watch(app: App, cards: list[dict]) -> None:
             if not t and where and not st.get("handback"):
                 _mark(app, c, st, True, where)
             elif t and t["auto"] and not where:
-                st.pop("takeover")
-                app.save(c["id"], st)
-                app.board.update(c["id"], {"状态": t["lane"], "进度": t["progress"], "下一步": t.get("next")})
+                _restore(app, c["id"], st)
                 log(f"{c['id']} 会话已关闭，恢复为「{t['progress']}」")
             elif t and not t.get("reminded") and time.time() - t["at"] > app.cfg["takeover_remind_hours"] * 3600:
                 t["reminded"] = True
@@ -98,13 +129,27 @@ def listing(app: App, everything: bool = False) -> list[dict]:
         st = states.get(c["id"]) or {}
         if not st.get("session") or (c["收起"] and not everything):
             continue
-        f = app._sf(c["id"])
+        f, d = app._sf(c["id"]), app.work(c["id"], st)
+        plans = sorted(d.glob("plan_v*.md"), key=lambda p: int("".join(filter(str.isdigit, p.stem)) or 0))
         out.append({"id": c["id"], "标题": c["标题"], "泳道": c.get("状态"), "进度": c.get("进度"), "下一步": c.get("下一步"),
                     "最近活动": f"{datetime.fromtimestamp(f.stat().st_mtime):%m-%d %H:%M}", "接管中": bool(st.get("takeover")),
                     "正在运行": app.running_file(c["id"]).exists(), "打开于": opened.get(st["session"], ""), "会话": st["session"],
-                    "目录": str(app.work(c["id"], st)), "链接": app.board.url(c["id"])})
+                    "目录": str(d), "链接": app.board.url(c["id"]), "plan": str(plans[-1]) if plans else "",
+                    "产物": str(d / PRODUCT) if (d / PRODUCT).exists() else ""})
     order = {LANE_ME: 0, LANE_AGENT: 1, LANE_DONE: 2, LANE_SUGGEST: 3}
     return sorted(out, key=lambda x: (order.get(x["泳道"], 9), x["最近活动"]))
+
+
+def show(app: App, cid: str, what: str) -> dict:
+    """在浏览器里打开产物，或打开看板上的这张卡。"""
+    if what == "board":
+        url = app.board.url(cid)
+    else:
+        f = app.work(cid, app.state(cid)) / PRODUCT
+        if not f.exists():
+            raise Refused(f"这张卡还没有{PRODUCT}")
+        url = f.resolve().as_uri()
+    return {"已打开": app.os.open_url(url), "地址": url}
 
 
 def take(app: App, cid: str, *, stop: bool = False, where: str | None = None, open_: bool = True) -> dict:

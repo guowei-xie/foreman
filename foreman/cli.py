@@ -130,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--stop", action="store_true", help="正在运行就先停下")
     c.add_argument("--where", choices=["terminal", "desktop"])
     c.add_argument("--no-open", action="store_true")
+    c = s.add_parser("cancel", help="取消误点的接管，卡片恢复原状")
+    c.add_argument("card")
+    c = s.add_parser("open", help="打开卡片的产物，或在看板里打开这张卡")
+    c.add_argument("card")
+    c.add_argument("what", choices=["product", "board"])
     c = s.add_parser("handback", help="把接管的卡交还给后台")
     c.add_argument("mode", choices=["done", "continue", "replan"])
     c.add_argument("card", nargs="?", help="不填就用 --session 找")
@@ -192,6 +197,10 @@ def _run(a) -> int:
                 print("还没有产生过卡片会话")
     elif a.cmd == "take":
         out(takeover.take(_app(), a.card, stop=a.stop, where=a.where, open_=not a.no_open))
+    elif a.cmd == "cancel":
+        out(takeover.cancel(_app(), a.card))
+    elif a.cmd == "open":
+        out(takeover.show(_app(), a.card, a.what))
     elif a.cmd == "handback":
         app = _app()
         cid = a.card or takeover.find(app, a.session)

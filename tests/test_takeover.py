@@ -128,3 +128,35 @@ def test_refusals(app, card):
         takeover.take(app, "r1")
     with pytest.raises(takeover.Refused, match="不在人工接管中"):
         takeover.give_back(app, "r1", "done")
+
+
+def test_listing_points_at_latest_plan_and_product(app, planned, monkeypatch):
+    d = app.work("r1", app.state("r1"))
+    d.mkdir(parents=True, exist_ok=True)
+    for n in (2, 10):
+        (d / f"plan_v{n}.md").write_text("x", "utf-8")
+    row = takeover.listing(app)[0]
+    assert row["plan"].endswith("plan_v10.md") and row["产物"] == ""
+    with pytest.raises(takeover.Refused):
+        takeover.show(app, "r1", "product")
+    (d / "产物.html").write_text("x", "utf-8")
+    urls = []
+    monkeypatch.setattr(app.os, "open_url", lambda u: urls.append(u) or True)
+    assert takeover.listing(app)[0]["产物"].endswith("产物.html")
+    assert takeover.show(app, "r1", "product")["已打开"] and urls[0].startswith("file://")
+
+
+def test_cancel_restores_without_running(app, planned):
+    before = {k: planned[k] for k in ("状态", "进度", "下一步")}
+    takeover.take(app, "r1")
+    sid = app.state("r1")["session"]
+    app.agent.opened = {sid: "终端"}
+    with pytest.raises(takeover.Refused, match="先关掉会话"):
+        takeover.cancel(app, "r1")
+    app.agent.opened = {}
+    takeover.cancel(app, "r1")
+    assert {k: planned[k] for k in before} == before and "takeover" not in app.state("r1")
+    flow.poll(app)
+    assert not app.agent.runs
+    with pytest.raises(takeover.Refused):
+        takeover.cancel(app, "r1")

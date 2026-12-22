@@ -62,5 +62,5 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman:*), AskUser
 ## 收尾
 运行 `FM doctor`，全部正常后告诉用户三件事，然后结束：
 1. 看板怎么用：想做的建议拖到「交给 agent」；它先出方案，你满意就再拖一次，要改就先写「我的反馈」再拖。
-2. 常用命令：/foreman:cards 看和接管会话，/foreman:config 改设置，/foreman:brief 立即出一份。
+2. 常用命令：/cards 打开面板看和接管会话（打不开就用 /foreman:sessions），/foreman:config 改设置，/foreman:brief 立即出一份。
 3. 要不要现在就出第一份简报（`FM brief` 先预览）。
