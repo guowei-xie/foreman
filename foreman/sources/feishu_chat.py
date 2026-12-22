@@ -42,11 +42,17 @@ class FeishuChat(Source):
         ms = self._search(ctx, ctx.start, 40)
         ctx.shared["messages"] = ms
         ctx.write("聊天.md", "# 聊天记录（按会话，消息多的在前）\n" + _by_chat(ms, me))
-        parts, since = [], ctx.now - timedelta(days=RECENT_DAYS)
+        parts, lost, since = [], [], ctx.now - timedelta(days=RECENT_DAYS)
         for t, extra in (("@你的消息", ["--is-at-me"]), ("你发出的消息", ["--sender", me])):
-            parts.append(f"\n# {t}（近 {RECENT_DAYS} 天）\n" + _by_chat(self._search(ctx, since, 10, *extra), me))
+            try:
+                body = _by_chat(self._search(ctx, since, 10, *extra), me)
+            except Exception as e:                    # 聊天本身已取全，这两份只是旁证，不因此整体作废
+                log(f"「{t}」没取到：{e}")
+                lost.append(t)
+                body = "（今天没取到。判断一件事用户是否已处理时要更保守，拿不准就不列）"
+            parts.append(f"\n# {t}（近 {RECENT_DAYS} 天）\n" + body)
         ctx.write("近3天与你相关.md", "\n".join(parts))
-        return f"{len(ms)} 条"
+        return f"{len(ms)} 条" + (f"（{'、'.join(lost)}没取到）" if lost else "")
 
     # ---- 「要你亲自处理」推送前的核实
     def find(self, ctx: Ctx, mid: str) -> dict | None:

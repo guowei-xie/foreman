@@ -170,3 +170,18 @@ def test_chat_pages_are_fetched_one_by_one(app, monkeypatch, tmp_path):
     now = datetime.now()
     ctx = Ctx(now, now, tmp_path, app.cfg, {}, app.agent, {}, time.monotonic() + 60)
     assert [m["message_id"] for m in FeishuChat()._search(ctx, now, 10)] == ["m", "mt2"] and seen == ["", "t1", "t2"]
+
+
+def test_chat_survives_losing_side_queries(app, monkeypatch, tmp_path):
+    import time
+    from foreman.sources.base import Ctx
+
+    def search(self, ctx, start, pages, *extra):
+        if extra:
+            raise lark.Transient("限频")
+        return [{"message_id": "m1", "content": "你好"}]
+    monkeypatch.setattr(FeishuChat, "_search", search)
+    now = datetime.now()
+    ctx = Ctx(now, now, tmp_path, app.cfg, {}, app.agent, {"me": "me"}, time.monotonic() + 60)
+    assert FeishuChat().collect(ctx).startswith("1 条（") and "你好" in (tmp_path / "聊天.md").read_text("utf-8")
+    assert "更保守" in (tmp_path / "近3天与你相关.md").read_text("utf-8")

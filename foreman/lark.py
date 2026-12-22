@@ -8,6 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
+LIMIT_WAIT, LIMIT_TRIES = 60, 15      # 限频按分钟计：等够一分钟再试，由 timeout 兜底
 RETRY_CODES = (9499, 99991400)     # 限频，但 lark-cli 没标成可重试
 
 
@@ -23,7 +24,8 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
     """返回解析后的 JSON（含 ok / data / error）。限频时退避重试。"""
     env = {**os.environ, "LARKSUITE_CLI_NO_UPDATE_NOTIFIER": "1", "LARKSUITE_CLI_NO_SKILLS_NOTIFIER": "1"}
     end, out = time.monotonic() + timeout, {}
-    for i in range(retries):
+    i = 0
+    while True:
         try:
             res = subprocess.run([binary(), *args, *(["--as", "user"] if as_user else [])], capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", cwd=cwd, env=env, timeout=max(1.0, end - time.monotonic()))
@@ -38,8 +40,9 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
         err = out.get("error") or {}
         limited = err.get("code") in RETRY_CODES or any(w in str(err.get("message", "")).lower() for w in ("too many", "frequency limit"))
         out["transient"] = bool(limited or err.get("retryable"))
-        wait = 15 * (i + 1) if limited else 5 * (i + 1)
-        if out.get("ok") or not out["transient"] or time.monotonic() + wait > end:
+        i += 1
+        wait = LIMIT_WAIT if limited else 5 * i
+        if out.get("ok") or not out["transient"] or i >= (max(retries, LIMIT_TRIES) if limited and retries > 1 else retries) \
+                or time.monotonic() + wait > end:
             return out
         time.sleep(wait)
-    return out

@@ -202,3 +202,25 @@ def test_private_scan_catches_leaks():
     assert all(m["scan"](b, "f", rs) for b in bad)
     assert not m["scan"]("~/.foreman https://open.feishu.cn 'https://example.com'", "f", rs)
     assert "alice" not in str(m["scan"](bad[0], "f", rs)), "报告不回显原文"
+
+
+REAL_CALL = lark.call
+
+
+def test_rate_limit_waits_a_minute_and_gives_up_in_time(monkeypatch):
+    import types
+    replies, waits, clock = [99991400, 99991400, 0], [], [0.0]
+
+    def run(*a, **k):
+        code = replies.pop(0)
+        return types.SimpleNamespace(stdout=json.dumps({"ok": True} if not code else {"ok": False, "error": {"code": code}}), stderr="")
+
+    def sleep(s):
+        waits.append(s)
+        clock[0] += s
+    monkeypatch.setattr(lark, "subprocess", types.SimpleNamespace(run=run, TimeoutExpired=TimeoutError))
+    monkeypatch.setattr(lark, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+    assert REAL_CALL(["x"])["ok"] and waits == [60, 60]
+    replies += [99991400] * 20
+    out = REAL_CALL(["x"], timeout=200)
+    assert not out["ok"] and out["transient"] and sum(waits) == 120 + 180
