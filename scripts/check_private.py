@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -42,9 +43,13 @@ def rules() -> dict[str, re.Pattern]:
     return out
 
 
+# 项目自己的公开地址（plugin.json 的 repository）允许出现，里面的账号名在别处仍然会被拦
+OWN = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text("utf-8")).get("repository") or "\0"
+
+
 def scan(text: str, where: str, rs: dict[str, re.Pattern]) -> list[str]:
     """命中只报位置和类型，不回显原文。"""
-    return [f"{where}:{i}  {name}" for i, line in enumerate(text.splitlines(), 1) for name, r in rs.items() if r.search(line)]
+    return [f"{where}:{i}  {name}" for i, line in enumerate(text.splitlines(), 1) for name, r in rs.items() if r.search(line.replace(OWN, ""))]
 
 
 def main() -> int:

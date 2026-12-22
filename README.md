@@ -11,7 +11,7 @@
 在 Claude Code 里：
 
 ```
-/plugin marketplace add <本仓库地址>
+/plugin marketplace add https://github.com/guowei-xie/foreman.git
 /plugin install foreman@foreman
 /foreman:setup
 ```
