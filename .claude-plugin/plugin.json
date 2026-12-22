@@ -4,6 +4,7 @@
   "version": "0.2.1",
   "description": "每天汇总你的信息源、给出可以交给 agent 做的建议；你在飞书看板上批准，它在后台出方案、执行、交付，随时可以人工接管。",
   "repository": "https://github.com/guowei-xie/foreman",
+  "license": "MIT",
   "author": {"name": "foreman contributors"},
   "skills": "./plugins/claude/skills/",
   "hooks": "./plugins/claude/hooks/hooks.json",

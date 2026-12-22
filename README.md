@@ -75,3 +75,7 @@ python scripts/check_private.py --history
 ```
 
 仓库里不得出现任何公司或个人信息。自己的公司名、人名等词写进本机的 `.private-words`（每行一个，已忽略），检查时会一起拦。
+
+## 许可证
+
+[MIT](LICENSE)
