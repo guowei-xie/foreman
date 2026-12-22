@@ -3,11 +3,13 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta
 
+from .. import lark
 from ..util import log
 from .base import Ctx, Source, iso
 
-PAGE_GAP = 1.0          # 翻页间隔（秒），避免触发限频
 RECENT_DAYS = 3        # 「你是不是已经回过」回看天数
+MAX_CHATS, QUIET = 200, 8       # 最多看多少个会话；连续这么多个会话没有新消息就停（列表按活跃时间排）
+CHAT_PAGES = 10                 # 单个会话最多取多少页（每页 50 条）
 
 
 class FeishuChat(Source):
@@ -19,40 +21,73 @@ class FeishuChat(Source):
               "im:message.reactions:read", "im:chat:read", "contact:user.basic_profile:readonly")
     timeout = 1200
 
-    def _search(self, ctx: Ctx, start: datetime, pages: int, *extra: str) -> list[dict]:
-        # 自己逐页取，不用 --page-all：消息多时它连发请求会中途限频，前面取到的也全部作废
+    def _chats(self, ctx: Ctx):
+        """按最近活跃排的会话，屏蔽的跳过。"""
+        black, token = set(ctx.cfg["chat_blacklist"]), ""
+        while True:
+            d = ctx.need(["im", "+chat-list", "--types", "p2p,group", "--sort", "active_time", "--page-size", "50",
+                          *(["--page-token", token] if token else [])], "列会话")
+            yield from (c for c in d.get("chats") or [] if c.get("name") not in black and c["chat_id"] not in black)
+            token = d.get("page_token") or ""
+            if not d.get("has_more") or not token:
+                return
+
+    def _read(self, ctx: Ctx, chat: dict, since: datetime) -> list[dict]:
+        """一个会话里 since 之后的消息，话题回复展开成单条。"""
         ms, token = [], ""
-        for i in range(pages):
-            if i:
-                time.sleep(PAGE_GAP)
-            d = ctx.need(["im", "+messages-search", "--query", "", "--start", iso(start), "--end", iso(ctx.now), "--page-size", "50",
-                          *(["--page-token", token] if token else []), *extra], "拉聊天")
-            ms += d.get("messages", [])
+        for _ in range(CHAT_PAGES):
+            d = ctx.need(["im", "+chat-messages-list", "--chat-id", chat["chat_id"], "--start", iso(since), "--end", iso(ctx.now),
+                          "--page-size", "50", *(["--page-token", token] if token else [])], f"读「{chat.get('name')}」")
+            for m in d.get("messages") or []:
+                ms += [m, *(m.pop("thread_replies", None) or [])]
             token = d.get("page_token") or ""
             if not d.get("has_more") or not token:
                 break
         else:
-            log(f"聊天超过 {pages * 50} 条，更早的没有取")
-        black = set(ctx.cfg["chat_blacklist"])
-        return [m for m in ms if not m.get("deleted") and m.get("msg_type") != "sticker"
-                and m.get("chat_name") not in black and m.get("chat_id") not in black]
+            log(f"「{chat.get('name')}」消息太多，只取了最近 {CHAT_PAGES * 50} 条")
+        return [{**m, "chat_id": chat["chat_id"], "chat_name": chat.get("name"), "chat_type": chat.get("chat_mode")} for m in ms]
+
+    def _late_replies(self, ctx: Ctx) -> list[dict]:
+        """补逐会话读不到的：很早的话题里的新回复。只有搜索接口能查，而它的限频和我们取多少无关、时好时坏，所以快速试几次就算。"""
+        for i in range(4):
+            if i:
+                time.sleep(5)
+            out = lark.call(["im", "+messages-search", "--query", "", "--start", iso(ctx.start), "--end", iso(ctx.now), "--page-size", "50"], retries=1)
+            if out.get("ok"):
+                return (out.get("data") or {}).get("messages") or []
+        log("聊天搜索接口限频，很早的话题里的新回复这次可能没取到")
+        return []
 
     def collect(self, ctx: Ctx) -> str:
-        me = ctx.me()
-        ms = self._search(ctx, ctx.start, 40)
-        ctx.shared["messages"] = ms
-        ctx.write("聊天.md", "# 聊天记录（按会话，消息多的在前）\n" + _by_chat(ms, me))
-        parts, lost, since = [], [], ctx.now - timedelta(days=RECENT_DAYS)
-        for t, extra in (("@你的消息", ["--is-at-me"]), ("你发出的消息", ["--sender", me])):
+        me, since = ctx.me(), min(ctx.start, ctx.now - timedelta(days=RECENT_DAYS))
+        found, lost, quiet = {}, [], 0
+        for i, c in enumerate(self._chats(ctx)):
+            if quiet >= QUIET or i >= MAX_CHATS:
+                break
             try:
-                body = _by_chat(self._search(ctx, since, 10, *extra), me)
-            except Exception as e:                    # 聊天本身已取全，这两份只是旁证，不因此整体作废
-                log(f"「{t}」没取到：{e}")
-                lost.append(t)
-                body = "（今天没取到。判断一件事用户是否已处理时要更保守，拿不准就不列）"
-            parts.append(f"\n# {t}（近 {RECENT_DAYS} 天）\n" + body)
-        ctx.write("近3天与你相关.md", "\n".join(parts))
-        return f"{len(ms)} 条" + (f"（{'、'.join(lost)}没取到）" if lost else "")
+                ms = self._read(ctx, c, since)
+            except Exception as e:                    # 个别会话读不了（如没有权限）不影响其他会话
+                log(f"会话没取到：{e}")
+                lost.append((c.get("name"), e))
+                if len(lost) >= 5 and not found:
+                    raise
+                continue
+            quiet = 0 if ms else quiet + 1
+            found.update((m["message_id"], m) for m in ms)
+        if lost and not found:
+            raise lost[-1][1]
+        black = set(ctx.cfg["chat_blacklist"])
+        for m in self._late_replies(ctx):
+            if m.get("chat_name") not in black and m.get("chat_id") not in black:
+                found.setdefault(m["message_id"], m)
+        ms = [m for m in found.values() if not m.get("deleted") and m.get("msg_type") != "sticker" and m.get("create_time")]
+        new = [m for m in ms if sent_at(m) >= ctx.start.replace(second=0, microsecond=0)]
+        ctx.shared["messages"] = new
+        ctx.write("聊天.md", "# 聊天记录（按会话，消息多的在前）\n" + _by_chat(new, me))
+        mine = [m for m in ms if (m.get("sender") or {}).get("id") == me or _reacted(m, me)]
+        at = [m for m in ms if any(x.get("id") == me for x in m.get("mentions") or [])]
+        ctx.write("近3天与你相关.md", f"# @你的消息（近 {RECENT_DAYS} 天）\n{_by_chat(at, me)}\n\n# 你发出的、或你回过表情的消息（近 {RECENT_DAYS} 天）\n{_by_chat(mine, me)}")
+        return f"{len(new)} 条" + (f"（{len(lost)} 个会话没取到）" if lost else "")
 
     # ---- 「要你亲自处理」推送前的核实
     def find(self, ctx: Ctx, mid: str) -> dict | None:
@@ -72,13 +107,17 @@ class FeishuChat(Source):
         ids = [m.get("message_id") for m in ms]
         after = ms[ids.index(ask["message_id"]) + 1:] if ask["message_id"] in ids else ms
         for m in [ask, *after]:
-            if any((d.get("operator") or {}).get("operator_id") == me for d in (m.get("reactions") or {}).get("details") or []):
+            if _reacted(m, me):
                 return f"你在 {m.get('create_time')} 的消息上回过表情"
         return next((f"你在 {m.get('create_time')} 回复过" for m in after if (m.get("sender") or {}).get("id") == me), "")
 
 
 def sent_at(m: dict) -> datetime:
     return datetime.strptime(m["create_time"][:16], "%Y-%m-%d %H:%M")
+
+
+def _reacted(m: dict, me: str) -> bool:
+    return any((d.get("operator") or {}).get("operator_id") == me for d in (m.get("reactions") or {}).get("details") or [])
 
 
 def _render(m: dict, me: str) -> str:

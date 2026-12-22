@@ -8,7 +8,6 @@ import subprocess
 import time
 from pathlib import Path
 
-LIMIT_WAIT, LIMIT_TRIES = 60, 15      # 限频按分钟计：等够一分钟再试，由 timeout 兜底
 RETRY_CODES = (9499, 99991400)     # 限频，但 lark-cli 没标成可重试
 
 
@@ -41,8 +40,7 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
         limited = err.get("code") in RETRY_CODES or any(w in str(err.get("message", "")).lower() for w in ("too many", "frequency limit"))
         out["transient"] = bool(limited or err.get("retryable"))
         i += 1
-        wait = LIMIT_WAIT if limited else 5 * i
-        if out.get("ok") or not out["transient"] or i >= (max(retries, LIMIT_TRIES) if limited and retries > 1 else retries) \
-                or time.monotonic() + wait > end:
+        wait = (15 if limited else 5) * i
+        if out.get("ok") or not out["transient"] or i >= retries or time.monotonic() + wait > end:
             return out
         time.sleep(wait)

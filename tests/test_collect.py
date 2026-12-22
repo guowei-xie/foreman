@@ -152,36 +152,47 @@ def test_preference_reaches_prompt_but_not_rules(app, srcs):
     assert p.index("多关注客户 A") < p.index("===JSON==="), "输出格式写在偏好之后，以格式为准"
 
 
-def test_chat_pages_are_fetched_one_by_one(app, monkeypatch, tmp_path):
+@pytest.fixture
+def chats(app, monkeypatch, tmp_path):
+    """假飞书：会话列表 + 各会话消息；搜索接口一直限频。"""
     import time
     from foreman.sources import feishu_chat
     from foreman.sources.base import Ctx
-    monkeypatch.setattr(feishu_chat, "PAGE_GAP", 0)
+    now = datetime(2026, 1, 15, 8, 30)
+    msg = lambda i, t, who="ou_a", **k: {"message_id": i, "create_time": t, "sender": {"id": who, "name": "小李"}, "content": f"内容{i}", **k}
+    data = {"大群": [msg("x", "2026-01-15 08:00")],
+            "项目群": [msg("m1", "2026-01-15 08:00", mentions=[{"id": "me"}], thread_replies=[msg("r1", "2026-01-15 08:10")]),
+                    msg("m2", "2026-01-13 09:00", reactions={"details": [{"operator": {"operator_id": "me"}, "emoji_type": "OK"}]})],
+            "坏群": None, **{f"静{i}": [] for i in range(20)}}
     seen = []
 
     def call(args, **k):
-        assert "--page-all" not in args
-        tok = args[args.index("--page-token") + 1] if "--page-token" in args else ""
-        seen.append(tok)
-        return {"ok": True, "data": {"messages": [{"message_id": f"m{tok}", "chat_name": "大群" if tok == "t1" else "项目群"}],
-                                     "has_more": len(seen) < 3, "page_token": f"t{len(seen)}"}}
+        if args[1] == "+messages-search":
+            return {"ok": False, "transient": True, "error": {"code": 99991400}}
+        if args[1] == "+chat-list":
+            return {"ok": True, "data": {"chats": [{"chat_id": n, "name": n, "chat_mode": "group"} for n in data], "has_more": False}}
+        n = args[args.index("--chat-id") + 1]
+        seen.append(n)
+        return {"ok": True, "data": {"messages": data[n]}} if data[n] is not None else {"ok": False, "error": {"message": "没权限"}}
     monkeypatch.setattr(lark, "call", call)
+    monkeypatch.setattr(feishu_chat, "time", type("T", (), {"sleep": staticmethod(lambda s: None)}))
     app.cfg["chat_blacklist"] = ["大群"]
-    now = datetime.now()
-    ctx = Ctx(now, now, tmp_path, app.cfg, {}, app.agent, {}, time.monotonic() + 60)
-    assert [m["message_id"] for m in FeishuChat()._search(ctx, now, 10)] == ["m", "mt2"] and seen == ["", "t1", "t2"]
+    ctx = Ctx(now - timedelta(hours=12), now, tmp_path, app.cfg, {}, app.agent, {"me": "me"}, time.monotonic() + 60)
+    return ctx, seen, data
 
 
-def test_chat_survives_losing_side_queries(app, monkeypatch, tmp_path):
-    import time
-    from foreman.sources.base import Ctx
+def test_chat_reads_per_conversation(chats, tmp_path):
+    ctx, seen, _ = chats
+    assert FeishuChat().collect(ctx) == "2 条（1 个会话没取到）"
+    assert "大群" not in seen and len(seen) == 2 + 8, "屏蔽的群不读；连续 8 个没有新消息就停"
+    text, mine = (tmp_path / "聊天.md").read_text("utf-8"), (tmp_path / "近3天与你相关.md").read_text("utf-8")
+    assert "内容m1" in text and "内容r1" in text and "内容m2" not in text, "话题回复展开；窗口外的不进当天聊天"
+    at, sent = mine.split("# 你发出的")
+    assert "内容m1" in at and "内容m2" in sent and "你回了表情 OK" in sent
 
-    def search(self, ctx, start, pages, *extra):
-        if extra:
-            raise lark.Transient("限频")
-        return [{"message_id": "m1", "content": "你好"}]
-    monkeypatch.setattr(FeishuChat, "_search", search)
-    now = datetime.now()
-    ctx = Ctx(now, now, tmp_path, app.cfg, {}, app.agent, {"me": "me"}, time.monotonic() + 60)
-    assert FeishuChat().collect(ctx).startswith("1 条（") and "你好" in (tmp_path / "聊天.md").read_text("utf-8")
-    assert "更保守" in (tmp_path / "近3天与你相关.md").read_text("utf-8")
+
+def test_chat_fails_when_nothing_readable(chats):
+    ctx, _, data = chats
+    data["项目群"] = None
+    with pytest.raises(RuntimeError, match="没权限"):
+        FeishuChat().collect(ctx)
