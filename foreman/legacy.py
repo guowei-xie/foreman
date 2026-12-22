@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import config, sources
 from .boards.feishu import FeishuBoard
+from .sources.local import enc
 
 
 def plan(old: Path, webhook_file: Path | None = None) -> dict:
@@ -19,7 +20,9 @@ def plan(old: Path, webhook_file: Path | None = None) -> dict:
     url = c["board_url"]
     patch = {"board": {"type": "feishu", "base_token": c["base_token"], "table_id": c["table_id"], "url": url, "base_url": url.split("?")[0]},
              "chat_blacklist": c.get("chat_blacklist", []), "ignore_rules": c.get("ignore_rules", []), "timeout": c.get("claude_timeout", 1800),
-             "sources": {s.name: {"enabled": True} for s in sources.BUILTIN}}
+             # 旧目录里是后台跑的卡片会话，不能当成「你在本机做了什么」
+             "sources": {s.name: {"enabled": True, **({"skip": [enc(old)]} if s.name in ("agent_sessions", "agent_memory") else {})}
+                         for s in sources.BUILTIN}}
     warn, cards = [], {}
     for cid, st in rj("state/sessions.json", {}).items():
         n = {k: v for k, v in st.items() if k not in ("pending", "cost")}

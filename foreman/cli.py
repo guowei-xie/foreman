@@ -42,7 +42,7 @@ def cmd_config(a) -> int:
     config.validate(new)
     rows = _diff(old, new)
     print("\n".join(rows) or "没有变化")
-    if a.apply and rows:
+    if a.apply:                                       # 没有差异也保存：向导靠它知道「就用默认」已经选过
         config.update(patch)
         print("已保存")
         if any(r.startswith(("brief.time", "brief.weekdays", "poll_seconds")) for r in rows):
@@ -97,8 +97,9 @@ def cmd_setup(a) -> int:
         out("测试通知已发出" if ok else "发送失败，看 state/foreman.log")
         return 0 if ok else 1
     elif a.step == "repo":
-        path, *test = a.values
-        out(setup.add_repo(path, a.name, a.base, test, a.test_dir)["repos"])
+        if len(a.values) != 1:
+            raise ValueError("用法：foreman setup repo <仓库绝对路径> [--base 分支] [--test-dir 子目录] [-- 测试命令…]")
+        out(setup.add_repo(a.values[0], a.name, a.base, a.after, a.test_dir)["repos"])
     elif a.step == "schedule":
         out(setup.schedule())
     elif a.step == "unschedule":
@@ -152,7 +153,12 @@ def main(argv: list[str] | None = None) -> int:
     c = s.add_parser("test", help="在卡片自己的 worktree 里跑登记过的测试")
     c.add_argument("worktree")
     c.add_argument("extra", nargs=argparse.REMAINDER)
+    argv, after = list(sys.argv[1:] if argv is None else argv), []
+    if argv[:1] == ["setup"] and "--" in argv:        # -- 之后原样当作测试命令，里面的 -m 之类不归我们解析
+        i = argv.index("--")
+        argv, after = argv[:i], argv[i + 1:]
     a = p.parse_args(argv)
+    a.after = after
     from .core.takeover import Refused
     try:
         return _run(a)

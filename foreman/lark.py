@@ -11,6 +11,10 @@ from pathlib import Path
 RETRY_CODES = (9499, 99991400)     # 限频，但 lark-cli 没标成可重试
 
 
+class Transient(RuntimeError):
+    """限频、超时这类过一会儿就可能好的失败。"""
+
+
 def binary() -> str:
     return shutil.which("lark-cli") or "lark-cli"
 
@@ -24,7 +28,7 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
             res = subprocess.run([binary(), *args, *(["--as", "user"] if as_user else [])], capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", cwd=cwd, env=env, timeout=max(1.0, end - time.monotonic()))
         except subprocess.TimeoutExpired:
-            return {"ok": False, "error": {"message": f"飞书命令超时：{' '.join(args[:2])}"}}
+            return {"ok": False, "transient": True, "error": {"message": f"飞书命令超时：{' '.join(args[:2])}"}}
         except OSError as e:
             return {"ok": False, "error": {"message": f"运行 lark-cli 失败：{e}"}}
         try:
@@ -32,9 +36,10 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
         except json.JSONDecodeError:
             out = {"ok": False, "error": {"message": (res.stderr or res.stdout)[:300]}}
         err = out.get("error") or {}
-        limited = err.get("code") in RETRY_CODES or "too many" in str(err.get("message", "")).lower()
+        limited = err.get("code") in RETRY_CODES or any(w in str(err.get("message", "")).lower() for w in ("too many", "frequency limit"))
+        out["transient"] = bool(limited or err.get("retryable"))
         wait = 15 * (i + 1) if limited else 5 * (i + 1)
-        if out.get("ok") or not (limited or err.get("retryable")) or time.monotonic() + wait > end:
+        if out.get("ok") or not out["transient"] or time.monotonic() + wait > end:
             return out
         time.sleep(wait)
     return out

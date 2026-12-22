@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from foreman import config, sources
+from foreman import config, lark, sources
 from foreman.core import brief, collect, ledger
 from foreman.core.app import App
 from foreman.sources.base import Source
@@ -17,7 +17,7 @@ class Fake(Source):
     def collect(self, ctx):
         self.starts.append(ctx.start)
         if self.fail:
-            raise RuntimeError("没权限")
+            raise (self.fail if isinstance(self.fail, type) else RuntimeError)("没取到")
         ctx.write(f"{self.name}.md", "密码: abcd1234")
         return "1 条"
 
@@ -72,6 +72,27 @@ def test_retry_succeeds_same_day(app, srcs):
             s.fail = False
     reply(app)
     assert collect.run(app, sleep=fix) and app.notifier.sent[-1].title.startswith("☀️")
+
+
+def test_rate_limited_source_is_refetched_before_the_brief(app, srcs):
+    a, b = srcs
+    a.fail, b.needs = lark.Transient, ("a",)
+    b.fail = True
+    waits = []
+
+    def fix(s):
+        waits.append(s)
+        a.fail = b.fail = False
+    reply(app)
+    assert collect.run(app, sleep=fix) and waits == [600]
+    assert "没取到" not in str(app.notifier.sent[-1].sections) and len(app.agent.runs) == 1
+
+
+def test_permission_failure_does_not_delay_the_brief(app, srcs):
+    srcs[1].fail = True
+    waits = []
+    reply(app)
+    assert collect.run(app, sleep=waits.append) and waits == []
 
 
 def test_dry_run_changes_nothing(app, srcs):

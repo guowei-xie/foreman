@@ -1,6 +1,7 @@
 """简报：板块、顺序、详略、条数由配置决定，排版统一在这里生成。"""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from ..notify.base import Note
@@ -40,9 +41,9 @@ def build(app: App, data: dict) -> Note:
 
 
 def as_text(note: Note) -> str:
-    """终端里预览用。"""
-    return "\n\n".join(x for x in (f"# {note.title}" + (f"\n{note.sub}" if note.sub else ""), note.body,
-                                  *(f"## {h}\n" + "\n".join(f"- {r}" for r in rows) for h, rows in note.sections)) if x)
+    """终端里预览和本机存档用：去掉飞书卡片的颜色标记。"""
+    return re.sub(r"</?font[^>]*>", "", "\n\n".join(x for x in (f"# {note.title}" + (f"\n{note.sub}" if note.sub else ""), note.body,
+                                  *(f"## {h}\n" + "\n".join(f"- {r}" for r in rows) for h, rows in note.sections)) if x))
 
 
 SAMPLE = {

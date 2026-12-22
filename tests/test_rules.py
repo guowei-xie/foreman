@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from foreman import config, install, lark, legacy, setup
+from foreman import cli, config, install, lark, legacy, setup
 from foreman.agents.claude import Claude
 from foreman.boards import feishu
 from foreman.core import perms, results
+from foreman.sources.local import enc
 from foreman.util import clip, redact, tidy
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,6 +114,25 @@ def test_provision_resumes_after_interruption(monkeypatch):
     assert calls.count("+table-create") == 2 and calls.count("+view-create") == n
 
 
+def test_choosing_defaults_marks_step_done(monkeypatch, capsys):
+    monkeypatch.setattr(setup, "check_env", lambda c: {})
+    done = lambda: {s["step"]: s["done"] for s in setup.status(deep=False)["steps"]}
+    assert not done()["brief"] and not done()["repos"]
+    cli.main(["config", '{"brief": {"detail": "标准"}, "repos": []}'])
+    assert not done()["brief"], "预览不保存"
+    cli.main(["config", '{"brief": {"detail": "标准"}, "repos": []}', "--apply"])
+    assert done()["brief"] and done()["repos"]
+
+
+def test_register_repo_with_test_command(tmp_path, capsys):
+    r = tmp_path / "app"
+    for c in (["init", "-q", "-b", "main", str(r)], ["-C", str(r), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run(["git", *c], check=True)
+    assert cli.main(["setup", "repo", str(r), "--base", "main", "--", "python3", "-m", "pytest", "-q"]) == 0
+    assert config.load()["repos"][0]["test"] == ["python3", "-m", "pytest", "-q"]
+    assert cli.main(["setup", "repo", str(r), "--base", "nope"]) == 2 and cli.main(["setup", "repo", str(tmp_path)]) == 2
+
+
 def test_schedule_requires_consent_and_board():
     with pytest.raises(RuntimeError, match="看板、读取同意"):
         setup.schedule()
@@ -157,6 +177,7 @@ def test_legacy_apply_keeps_old_dirs(old, monkeypatch, app):
     bak = legacy.apply(legacy.plan(old, old / "hook.json"))
     st = app.state("r1")
     assert st["session"] == "s1" and app.work("r1", st) == old.resolve() / "p" / "r1" and app.cwd(st) == old.resolve() / "p" and bak.is_dir()
+    assert config.load()["sources"]["agent_sessions"]["skip"] == [enc(old.resolve())]
     assert config.load()["timeout"] == 900 and config.secrets()["feishu_webhook"] == "https://example.com/hook"
 
 

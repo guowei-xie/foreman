@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .. import config, sources
+from .. import config, lark, sources
 from ..agents.base import Caps
 from ..boards.base import LANE_DONE, LANE_SUGGEST, PRIORITIES, TYPES
 from ..prompts import fill
@@ -32,23 +32,42 @@ def _reminded(app: App) -> Path:
 
 
 # ---------------------------------------------------------------- 取材料
-def gather(app: App, now: datetime, day: Path, since: datetime | None = None) -> dict:
-    """返回 {got: {名称: 统计}, failed: {名称: 原因}, start, ctx}。全部来源都失败才算整体失败。"""
+def gather(app: App, now: datetime, day: Path, since: datetime | None = None, wait=None) -> dict:
+    """返回 {got: {名称: 统计}, failed: {名称: 原因}, start, shared}。全部来源都失败才算整体失败。
+
+    wait：给了就在临时性失败（限频、超时）时隔一会儿只重取失败的来源；缺权限这类等也没用的不重取。"""
     last = config.read_json(_state(app), {}).get("sources", {})
     default = now.replace(hour=0, minute=0, second=0)
-    got, failed, shared, starts, ctx = {}, {}, {}, [], None
-    for s in sources.enabled(app.cfg):
+    got, failed, shared, starts = {}, {}, {}, []
+    todo, r = sources.enabled(app.cfg), app.cfg["collect_retry"]
+    for i in range(r["times"]):
+        again = _pass(app, todo, now, day, since, last, default, got, failed, shared, starts)
+        if not again or not wait or i == r["times"] - 1:
+            break
+        log(f"{'、'.join(s.title for s in again)} 是临时性失败，{r['wait_seconds'] // 60} 分钟后重取")
+        wait(r["wait_seconds"])
+        todo = again
+    if not got:
+        raise RuntimeError("所有信息源都没取到：" + "；".join(f"{k}：{v}" for k, v in failed.items()) if failed else "没有启用任何信息源")
+    return {"got": got, "failed": failed, "start": min(starts), "shared": shared}
+
+
+def _pass(app, todo, now, day, since, last, default, got, failed, shared, starts) -> list:
+    """取一遍 todo 里的来源，返回值得再试的（临时性失败的，以及因它们而失败的）。"""
+    again = []
+    for s in todo:
         start = since or (datetime.fromisoformat(last[s.name]) if s.name in last else default)
         ctx = Ctx(start, now, day, app.cfg, sources.options(app.cfg, s), app.agent, shared, time.monotonic() + s.timeout)
         try:
             got[s.name] = s.collect(ctx)
             starts.append(start)
+            failed.pop(s.name, None)
         except Exception as e:
             failed[s.name] = str(e)
+            if isinstance(e, lark.Transient) or any(a.name in s.needs for a in again):
+                again.append(s)
             log(f"来源「{s.title}」没取到：{type(e).__name__} {e}")
-    if not got:
-        raise RuntimeError("所有信息源都没取到：" + "；".join(f"{k}：{v}" for k, v in failed.items()) if failed else "没有启用任何信息源")
-    return {"got": got, "failed": failed, "start": min(starts), "shared": shared}
+    return again
 
 
 def distill(app: App, day: Path, start: datetime, now: datetime, got: list[str], failed: list[str], cards: list[dict]) -> dict:
@@ -153,7 +172,8 @@ def _preview(app: App, res: dict, cards: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------- 主流程
-def once(app: App, *, dry: bool = False, since: datetime | None = None, material: Path | None = None) -> brief.Note:
+def once(app: App, *, dry: bool = False, since: datetime | None = None, material: Path | None = None,
+         wait=None) -> brief.Note:
     """dry：只生成预览，不写看板、不推送、不推进时间窗。material：用已有的材料目录重新提炼。"""
     now = datetime.now().replace(microsecond=0)
     if material:
@@ -166,7 +186,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         if day.exists() and any(day.iterdir()):       # 同一天重跑：旧的保留，新的另起目录
             day = day.with_name(f"{day.name}_{now:%H%M%S}")
         day.mkdir(parents=True, exist_ok=True)
-        g = gather(app, now, day, since)
+        g = gather(app, now, day, since, wait)
         config.write_json(day / "来源.json", {"got": g["got"], "failed": g["failed"], "start": g["start"].isoformat(), "end": now.isoformat()})
     names = {s.name: s.title for s in sources.BUILTIN}
     log(f"采集完成（{'预览，' if dry else ''}{day.name}）：" + "，".join(f"{names[k]} {v}" for k, v in g["got"].items()))
@@ -226,7 +246,7 @@ def run(app: App, since: datetime | None = None, sleep=time.sleep) -> bool:
         r = app.cfg["collect_retry"]
         for i in range(1, r["times"] + 1):
             try:
-                once(app, since=since)
+                once(app, since=since, wait=sleep)
                 return True
             except Exception as e:
                 log(f"第 {i} 次采集失败：{type(e).__name__} {e}")

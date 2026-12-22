@@ -10,9 +10,13 @@ from .. import config
 from .base import Ctx, Source, git
 
 
+def enc(p) -> str:
+    """Claude 存会话时把项目路径里的符号都换成 -。"""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(p))
+
+
 def own(p: Path) -> bool:
     """foreman 自己的会话和临时目录里的会话不算信息源，避免读到自己的输出。"""
-    enc = lambda x: re.sub(r"[^A-Za-z0-9]", "-", str(x))
     marks = [enc(config.home()), enc(config.home().resolve()), "-private-tmp-", enc(Path(tempfile.gettempdir()).resolve())]
     return any(p.name.startswith(m) for m in marks)
 

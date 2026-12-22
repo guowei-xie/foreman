@@ -25,13 +25,13 @@ class Ctx:
     def lark(self, args: list[str], cwd: Path | None = None) -> dict:
         left = self.deadline - time.monotonic()
         if left <= 0:
-            raise TimeoutError("超过这个来源的时间上限")
+            raise lark.Transient("超过这个来源的时间上限")
         return lark.call(args, cwd=cwd, timeout=left)
 
     def need(self, args: list[str], what: str) -> dict:
         out = self.lark(args)
         if not out.get("ok"):
-            raise RuntimeError(f"{what}失败：{(out.get('error') or {}).get('message') or out.get('error')}")
+            raise (lark.Transient if out.get("transient") else RuntimeError)(f"{what}失败：{(out.get('error') or {}).get('message') or out.get('error')}")
         return out.get("data") or {}
 
     def write(self, name: str, text: str) -> None:
