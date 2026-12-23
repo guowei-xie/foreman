@@ -1,6 +1,7 @@
 """各阶段放行哪些操作。只描述能力，具体参数由 Agent 适配器翻译。"""
 from __future__ import annotations
 
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -32,8 +33,20 @@ DENY = ["lark-cli api", "lark-cli auth", "lark-cli config", "lark-cli mail", "la
         "lark-cli wiki +member-add", "git push", "git merge", "docker", "launchctl", "schtasks"]
 
 
+def sh(p) -> str:
+    """写进 bash 命令里的路径：Windows 上反斜杠会被吃掉，一律用正斜杠；有空格等符号才加引号。"""
+    s = Path(p).as_posix()
+    return f'"{s}"' if re.search(r"[\s()&;'$]", s) else s
+
+
+def spellings(p) -> list[str]:
+    """权限清单逐字匹配命令，带引号的路径两种引号都要放行。"""
+    s = sh(p)
+    return [s, f"'{s[1:-1]}'"] if s.startswith('"') and "'" not in s else [s]
+
+
 def launcher() -> str:
-    return str(config.home() / "bin" / "foreman")
+    return sh(config.home() / "bin" / "foreman")
 
 
 def worktree(repo: dict, cid: str) -> Path:
@@ -56,21 +69,21 @@ def plan_caps(cfg: dict) -> Caps:
     return Caps(web=True, deny=DENY, read_dirs=dirs, commands=[
         *(c["command"] for c in cfg["readonly_commands"]), *SHELL_READ,
         *(f"lark-cli {d} {v}" for d, vs in LARK_READ.items() for v in vs.split()),
-        *(f"git {c}" for c in GIT_READ), *(f"git -C {d} {c}" for d in dirs for c in GIT_READ)])
+        *(f"git {c}" for c in GIT_READ), *(f"git -C {p} {c}" for d in dirs for p in spellings(d) for c in GIT_READ)])
 
 
 def exec_caps(cfg: dict, cid: str, work: Path, is_code: bool, docs: list[str]) -> Caps:
     """docs：这张卡自己建过的飞书文档 token，返工时只允许改这几篇。"""
     c = plan_caps(cfg)
     c.write_dirs = [work]
-    c.commands += ["python3", "lark-cli docs +create", *(f"lark-cli docs +update --doc {d}" for d in docs)]
+    c.commands += [*(["python", "py"] if sys.platform == "win32" else []), "python3", "lark-cli docs +create", *(f"lark-cli docs +update --doc {d}" for d in docs)]
     for r in cfg["repos"] if is_code else []:
         wt = worktree(r, cid)
         c.write_dirs.append(wt)
-        c.commands += [f"git -C {r['path']} worktree add {wt}", f"git -C {r['path']} worktree add -b foreman/{cid} {wt}",
-                       *(f"git -C {wt} {g}" for g in [*GIT_READ, "add", "commit"])]
+        c.commands += [f"git -C {repo} worktree add {b}{w}" for repo, w in zip(spellings(r["path"]), spellings(wt)) for b in ("", f"-b foreman/{cid} ")]
+        c.commands += [f"git -C {w} {g}" for w in spellings(wt) for g in [*GIT_READ, "add", "commit"]]
         if r.get("test"):
-            c.commands.append(f"{launcher()} test {wt}")
+            c.commands.append(f"{launcher()} test {sh(wt)}")
     return c
 
 
@@ -86,8 +99,8 @@ def boundary(cfg: dict) -> str:
 def code_guide(cfg: dict, cid: str) -> str:
     rows = []
     for r in cfg["repos"]:
-        wt = worktree(r, cid)
-        rows.append(f"- {r['name']}：先用 git -C {r['path']} worktree add -b foreman/{cid} {wt} {r['base']} 新开 worktree + 新分支，只在 {wt} 里改；"
+        wt = sh(worktree(r, cid))
+        rows.append(f"- {r['name']}：先用 git -C {sh(r['path'])} worktree add -b foreman/{cid} {wt} {r['base']} 新开 worktree + 新分支，只在 {wt} 里改；"
                     f"之后的 git 命令都写成 git -C {wt} …；" + (f"跑测试用 {launcher()} test {wt} [额外参数]" if r.get("test") else "这个仓库没有登记测试命令"))
     return "\n代码改动的做法（只动任务涉及的仓库）：\n" + "\n".join(rows) + "\n完成后本地提交，产物.html 里写清仓库、分支名、提交号、测试结果。\n"
 
@@ -95,11 +108,13 @@ def code_guide(cfg: dict, cid: str) -> str:
 def run_test(cfg: dict, target: str, extra: list[str]) -> int:
     """只在 foreman 自己开的 worktree 里跑登记过的测试命令。"""
     import subprocess
+
+    from .. import osal
     t = Path(target).resolve()
     for r in cfg["repos"]:
         p = Path(r["path"]).resolve()
         if r.get("test") and t.parent == p.parent and t.name.startswith(p.name + "-foreman-") and t.is_dir():
             print("$", shlex.join([*r["test"], *extra]), file=sys.stderr)
-            return subprocess.run([*r["test"], *extra], cwd=t / r.get("test_dir", "")).returncode
+            return subprocess.run(osal.current().argv([*r["test"], *extra]), cwd=t / r.get("test_dir", "")).returncode
     print("只能在 foreman 为卡片开的 worktree 里跑登记过的测试命令", file=sys.stderr)
     return 2

@@ -4,7 +4,6 @@ import fcntl
 import hashlib
 import os
 import plistlib
-import shlex
 import shutil
 import signal
 import subprocess
@@ -88,8 +87,7 @@ class MacOS(OS):
 
     def open_terminal(self, argv: list[str], cwd: Path) -> str:
         """在当前所在的终端里开新标签；认不出是哪个终端，或没开成，就用系统自带的「终端」。"""
-        line = f"cd {shlex.quote(str(cwd))} && {shlex.join(argv)}"
-        esc = _escaped(line)
+        esc = _escaped(self.shell_line(argv, cwd))
         app = os.environ.get("TERM_PROGRAM", "")
         if app == "rex" and self._rex(argv, cwd):
             return "Rex 的新标签"

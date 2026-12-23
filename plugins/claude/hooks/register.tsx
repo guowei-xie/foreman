@@ -139,8 +139,13 @@ const choices = (screen: Screen, c: Card) => (screen === 'handback' ? handbacks(
 
 const facts = (c: Card) => [c.lane, status(c), c.last].filter(Boolean).join(' · ')
 
-const foreman = ($: EngineInterface, argv: string[], timeoutMs: number) =>
-  $.process.run([`${$.plugin.root}/plugins/claude/bin/foreman`, ...argv], { timeoutMs })
+async function foreman($: EngineInterface, argv: string[], timeoutMs: number) {
+  const script = `${$.plugin.root}/plugins/claude/bin/foreman`
+  const { platform } = await $.session.info()
+  // Windows 不能直接启动 sh 脚本；参数只有命令名和卡片 ID，经过 cmd.exe 不会走样
+  const start = platform === 'windows' ? ['cmd.exe', '/d', '/c', `${script}.cmd`.replaceAll('/', '\\')] : [script]
+  return $.process.run([...start, ...argv], { timeoutMs })
+}
 
 /** 跑一条命令；失败时把 foreman 说的原因带回来。 */
 async function run($: EngineInterface, argv: string[], timeoutMs: number): Promise<{ ok: boolean; text: string }> {

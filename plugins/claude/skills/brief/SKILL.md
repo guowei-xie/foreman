@@ -5,7 +5,7 @@ user-invocable: false
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman:*), AskUserQuestion
 ---
 
-下面 `FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`，运行时写完整路径、一次只跑一条，不要赋给变量或和别的命令拼在一起，否则会多弹授权。用户的要求：$ARGUMENTS
+下面 `FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`，用 Bash 工具运行（不用 PowerShell），写完整路径、一次只跑一条，不要赋给变量或和别的命令拼在一起，否则会多弹授权。用户的要求：$ARGUMENTS
 
 - 默认：运行 `FM brief`，把结果原样给用户看。它会真的采集和提炼，但不写看板、不推送，也不影响明天的取数范围。要几分钟，用较长的超时或放后台。
 - 设了多份简报、用户说的是其中一份：加上名字，如 `FM brief 收尾`。

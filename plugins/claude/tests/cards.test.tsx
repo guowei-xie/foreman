@@ -25,15 +25,20 @@ async function drawn(ui: { find: (q: any) => Promise<unknown> }, key: string) {
   for (let i = 0; i < 50 && !(await ui.find({ key })); i++);
 }
 
+/** Windows 上每次启动用的程序和脚本。 */
+const starts: string[][] = []
+
 /** 假的 Claude Code 和假的 foreman；返回收到过的 foreman 参数。 */
-function engine(on: any, answer: (argv: string[]) => { exitCode: number; stdout?: string; stderr?: string }) {
+function engine(on: any, answer: (argv: string[]) => { exitCode: number; stdout?: string; stderr?: string }, platform = 'macos') {
   const ran: string[][] = []
+  on('session.info', () => ({ value: { platform } }))
   on('command.register', () => ({ value: { command: 'cards' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.focus', () => ({}))
   on('fs.read', () => ({ value: '# 方案正文' }))
   on('process.run', (_: unknown, e: { argv: string[] }) => {
-    const argv = e.argv.slice(1)
+    const argv = e.argv.slice(platform === 'windows' ? 4 : 1)
+    if (platform === 'windows') starts.push(e.argv.slice(0, 4))
     ran.push(argv)
     return { value: { stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false, ...answer(argv) } }
   })
@@ -52,6 +57,17 @@ test('选一张卡，接管，结果写明要做什么', async ($, on) => {
   await ui.press({ key: 'take' })
   expect(ran).toEqual([['cards', '--json'], ['take', 'a', '--where', 'terminal']])
   expect((await ui.find({ type: 'Text', text: /已接管/ }))?.text).toMatch(/在Rex 的新标签打开.*信任此文件夹/)
+  await ui.unmount()
+})
+
+test('Windows 上经 cmd.exe 启动，路径用反斜杠', async ($, on) => {
+  const ran = engine(on, listing, 'windows')
+  await $.command.run(OPEN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await drawn(ui, 'card-a')
+  expect(ran).toEqual([['cards', '--json']])
+  expect(starts[0]!.slice(0, 3)).toEqual(['cmd.exe', '/d', '/c'])
+  expect(starts[0]![3]).toMatch(/\\plugins\\claude\\bin\\foreman\.cmd$/)
   await ui.unmount()
 })
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import time
 from pathlib import Path
 
 from . import rhythm
@@ -34,17 +35,28 @@ def home() -> Path:
     return Path(os.environ.get("FOREMAN_HOME") or "~/.foreman").expanduser()
 
 
+def retry(fn, times: int = 20):
+    """Windows 上别的进程正好开着同一个文件时，替换和读取会短暂被拒。"""
+    for i in range(times):
+        try:
+            return fn()
+        except PermissionError:
+            if os.name != "nt" or i == times - 1:
+                raise
+            time.sleep(0.05)
+
+
 def write_json(path: Path, data, private: bool = False) -> None:
     """先写临时文件再替换，中途断电也不会留下半截文件。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.touch(mode=0o600 if private else 0o644)
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
-    tmp.replace(path)
+    retry(lambda: tmp.replace(path))
 
 
 def read_json(path: Path, default):
-    return json.loads(path.read_text("utf-8")) if path.exists() else default
+    return json.loads(retry(lambda: path.read_text("utf-8"))) if path.exists() else default
 
 
 def _merge(base: dict, over: dict) -> dict:

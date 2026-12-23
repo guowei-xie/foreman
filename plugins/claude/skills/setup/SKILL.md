@@ -7,7 +7,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman:*), Read, A
 
 对方可能不是技术人员：先用一句话说清要做什么、为什么，再动手；一次不要问太多；不说配置项的英文名。
 
-`FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`，运行时写完整路径、一次只跑一条，不要赋给变量或和别的命令拼在一起，否则会多弹授权。说明文件在 `${CLAUDE_PLUGIN_ROOT}/plugins/claude/skills/setup/` 下，用到哪个读哪个。
+`FM` 指 `"${CLAUDE_PLUGIN_ROOT}/plugins/claude/bin/foreman"`，用 Bash 工具运行（不用 PowerShell），写完整路径、一次只跑一条，不要赋给变量或和别的命令拼在一起，否则会多弹授权。说明文件在 `${CLAUDE_PLUGIN_ROOT}/plugins/claude/skills/setup/` 下，用到哪个读哪个。
 
 用户的话：$ARGUMENTS
 

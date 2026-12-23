@@ -1,6 +1,7 @@
 """操作系统差异都收在这里：定时任务、文件锁、进程、打开终端。"""
 from __future__ import annotations
 
+import shlex
 import time
 from pathlib import Path
 
@@ -20,6 +21,10 @@ class OS:
             time.sleep(min(5, max(0.05, wait / 100)))
         return h
 
+    def argv(self, cmd: list[str]) -> list[str]:
+        """换成能直接启动、参数原样传到的写法。"""
+        return cmd
+
     def popen_args(self) -> dict:
         """让子进程自成一组，方便整组停止。"""
         raise NotImplementedError
@@ -34,6 +39,14 @@ class OS:
     def open_terminal(self, argv: list[str], cwd: Path) -> str:
         """返回开在了哪里（给人看），没开成返回空串。"""
         raise NotImplementedError
+
+    def shell_line(self, argv: list[str], cwd: Path) -> str:
+        """给人粘贴到终端里的一行命令。"""
+        return f"cd {shlex.quote(str(cwd))} && {shlex.join(argv)}"
+
+    def checks(self) -> dict[str, dict]:
+        """这个系统上额外需要的东西：{名称: {ok, info}}。"""
+        return {}
 
     def open_url(self, url: str) -> bool:
         raise NotImplementedError

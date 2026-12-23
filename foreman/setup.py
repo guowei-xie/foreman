@@ -33,7 +33,7 @@ def check_env(cfg: dict) -> dict:
     except Exception as e:
         out["agent"] = {"ok": False, "info": str(e)[:200]}
     out["lark-cli"] = {"ok": bool(shutil.which("lark-cli")), "info": shutil.which("lark-cli") or "没装：npm install -g @larksuite/cli"}
-    return out
+    return {**out, **osal.current().checks()}
 
 
 def check_lark(cfg: dict) -> dict:

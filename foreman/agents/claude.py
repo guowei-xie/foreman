@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -11,9 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import osal
+from ..util import clean_env
 from .base import Agent, Caps, LocalSession, Reply
 
 HOME = Path("~/.claude").expanduser()
+BUNDLED = [("~/Library/Application Support/Claude/claude-code", "*/*/claude.app/Contents/MacOS/claude"),
+           ("$APPDATA/Claude/claude-code", "*/claude.exe"),
+           ("$LOCALAPPDATA/Packages", "Claude_*/LocalCache/Roaming/Claude/claude-code/*/claude.exe")]      # 桌面端内置的程序
 SESSION_CAP, TOTAL_CAP = 8_000, 50_000       # 单个会话 / 全部会话的字符上限
 
 
@@ -31,14 +34,16 @@ class Claude(Agent):
             return self.cfg["claude_bin"]
         if p := shutil.which("claude"):
             return p
-        hits = sorted(Path("~/Library/Application Support/Claude/claude-code").expanduser()
-                      .glob("*/*/claude.app/Contents/MacOS/claude"), key=lambda x: x.stat().st_mtime)
+        native = Path("~/.local/bin/claude.exe").expanduser()          # Windows 官方安装的位置，不一定在 PATH 里
+        if native.exists():
+            return str(native)
+        hits = sorted((f for root, pat in BUNDLED for f in Path(os.path.expandvars(root)).expanduser().glob(pat)), key=lambda x: x.stat().st_mtime)
         if hits:
             return str(hits[-1])
         raise RuntimeError("找不到 claude：既没装命令行版，也没找到桌面端内置程序")
 
     def check(self) -> str:
-        return subprocess.run([self.binary(), "--version"], capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+        return subprocess.run(self.os.argv([self.binary(), "--version"]), capture_output=True, text=True, timeout=60, check=True).stdout.strip()
 
     # ---------------------------------------------------------------- 跑一轮
     def _setting(self, key: str) -> str | None:
@@ -50,14 +55,17 @@ class Claude(Agent):
 
     @staticmethod
     def tools(caps: Caps) -> list[str]:
-        w = [f"{t}(/{Path(d).as_posix()}/**)" for d in caps.write_dirs for t in ("Write", "Edit")]
+        def rule(d) -> str:                           # Windows 上 C:\a 要写成 //c/a，否则规则不生效
+            p = Path(d).as_posix()
+            return f"//{p[0].lower()}{p[2:]}" if p[1:2] == ":" else f"/{p}"
+        w = [f"{t}({rule(d)}/**)" for d in caps.write_dirs for t in ("Write", "Edit")]
         return ["Read", "Glob", "Grep", *(["WebSearch"] if caps.web else []), *w, *(f"Bash({c}:*)" for c in caps.commands)]
 
-    def cmd(self, prompt: str, caps: Caps, *, session: str, resume: str | None = None, name: str | None = None,
+    def cmd(self, caps: Caps, *, session: str, resume: str | None = None, name: str | None = None,
             system: str = "") -> list[str]:
-        """不加载全局设置和外部连接器，清单外的工具一律拒绝。"""
+        """不加载全局设置和外部连接器，清单外的工具一律拒绝。提示词走标准输入：Windows 的命令行有长度上限。"""
         tools = self.tools(caps)
-        c = [self.binary(), "-p", prompt, "--output-format", "stream-json", "--verbose", "--setting-sources", "project",
+        c = [self.binary(), "-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project",
              "--strict-mcp-config", "--permission-mode", "dontAsk", "--tools", ",".join(dict.fromkeys(t.split("(")[0] for t in tools)),
              "--allowedTools", *tools]
         if caps.deny:
@@ -77,12 +85,15 @@ class Claude(Agent):
 
     def run(self, prompt, caps, cwd, *, session, resume=None, name=None, system="", timeout=1800, on_start=None) -> Reply:
         # 不让会话把命令放后台：后台任务结束的通知会引出额外回复；也不带上外层会话的标识
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT"))}
-        env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
-        cmd = self.cmd(prompt, caps, session=session, resume=resume, name=name, system=system)
-        with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out, \
+        env = {**clean_env(), "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+        cmd = self.cmd(caps, session=session, resume=resume, name=name, system=system)
+        with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace", newline="\n") as ask, \
+                tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out, \
                 tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
-            p = subprocess.Popen(cmd, stdout=out, stderr=err, stdin=subprocess.DEVNULL, cwd=cwd, env=env, **self.os.popen_args())
+            ask.write(prompt)
+            ask.flush()
+            ask.seek(0)
+            p = subprocess.Popen(self.os.argv(cmd), stdout=out, stderr=err, stdin=ask, cwd=cwd, env=env, **self.os.popen_args())
             if on_start:
                 on_start(p.pid)
             try:
@@ -136,12 +147,21 @@ class Claude(Agent):
             try:
                 d = json.loads(f.read_text("utf-8"))
                 pid, start = int(d["pid"]), self.os.started_at(int(d["pid"]))
-                booked = datetime.strptime(" ".join(d["procStart"].split()), "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
+                same = start is not None and self._same(d, start)
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
-            if pid and start is not None and abs(start - booked.timestamp()) <= 2:
+            if pid and same:
                 out[d.get("sessionId", "")] = "桌面端" if "desktop" in str(d.get("entrypoint")) else "终端"
         return out
+
+    @staticmethod
+    def _same(d: dict, start: float) -> bool:
+        try:
+            booked = datetime.strptime(" ".join(d["procStart"].split()), "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
+            return abs(start - booked.timestamp()) <= 2
+        except (KeyError, ValueError, AttributeError):
+            # 没登记进程启动时间、或格式不认识：复用同一个 pid 的新进程，一定晚于会话登记的时间才启动
+            return start <= d["startedAt"] / 1000 + 2
 
     def host(self) -> str:
         return "desktop" if "desktop" in os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") else "terminal"
@@ -152,7 +172,7 @@ class Claude(Agent):
         return self.os.open_terminal([self.binary(), "--resume", session], cwd)
 
     def manual_open(self, session: str, cwd: Path) -> str:
-        return (f"在 Claude 里输入 /resume {session}，或在终端运行：cd {shlex.quote(str(cwd))} && claude --resume {session}")
+        return f"在 Claude 里输入 /resume {session}，或在终端运行：{self.os.shell_line(['claude', '--resume', session], cwd)}"
 
     # ---------------------------------------------------------------- 本地会话与记忆（信息源用）
     def history(self, since, skip) -> list[LocalSession]:

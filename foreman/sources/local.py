@@ -18,7 +18,7 @@ def enc(p) -> str:
 def own(p: Path) -> bool:
     """foreman 自己的会话和临时目录里的会话不算信息源，避免读到自己的输出。"""
     marks = [enc(config.home()), enc(config.home().resolve()), "-private-tmp-", enc(Path(tempfile.gettempdir()).resolve())]
-    return any(p.name.startswith(m) for m in marks)
+    return any(p.name.lower().startswith(m.lower()) for m in marks)       # Windows 的盘符大小写不固定
 
 
 def skipper(ctx: Ctx):

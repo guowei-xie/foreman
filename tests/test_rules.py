@@ -35,12 +35,12 @@ def test_exec_writes_only_own_dirs(tmp_path):
 def test_cmd_isolated_from_user_settings():
     a = Claude(config.load())
     a.binary = lambda: "claude"
-    c = a.cmd("x", perms.plan_caps(config.load()), session="new")
+    c = a.cmd(perms.plan_caps(config.load()), session="new")
     assert c[c.index("--setting-sources") + 1] == "project" and c[c.index("--permission-mode") + 1] == "dontAsk"
     assert c[c.index("--tools") + 1] == "Read,Glob,Grep,WebSearch,Bash" and c[c.index("--session-id") + 1] == "new"
-    f = a.cmd("x", perms.plan_caps(config.load()), session="new", resume="old")
+    f = a.cmd(perms.plan_caps(config.load()), session="new", resume="old")
     assert f[f.index("--resume") + 1] == "old" and "--fork-session" in f
-    assert "--fork-session" not in a.cmd("x", perms.plan_caps(config.load()), session="old", resume="old")
+    assert "--fork-session" not in a.cmd(perms.plan_caps(config.load()), session="old", resume="old")
 
 
 def test_test_command_only_runs_in_own_worktree(tmp_path):

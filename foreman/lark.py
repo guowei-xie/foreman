@@ -8,6 +8,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import osal
+
 RETRY_CODES = (9499, 99991400)     # 限频，但 lark-cli 没标成可重试
 
 
@@ -15,8 +17,8 @@ class Transient(RuntimeError):
     """限频、超时这类过一会儿就可能好的失败。"""
 
 
-def binary() -> str:
-    return shutil.which("lark-cli") or "lark-cli"
+def binary() -> list[str]:
+    return osal.current().argv([shutil.which("lark-cli") or "lark-cli"])
 
 
 def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: float = 300, as_user: bool = True) -> dict:
@@ -26,7 +28,7 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
     i = 0
     while True:
         try:
-            res = subprocess.run([binary(), *args, *(["--as", "user"] if as_user else [])], capture_output=True, text=True,
+            res = subprocess.run([*binary(), *args, *(["--as", "user"] if as_user else [])], capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", cwd=cwd, env=env, timeout=max(1.0, end - time.monotonic()))
         except subprocess.TimeoutExpired:
             return {"ok": False, "transient": True, "error": {"message": f"飞书命令超时：{' '.join(args[:2])}"}}

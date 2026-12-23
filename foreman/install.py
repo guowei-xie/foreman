@@ -13,6 +13,22 @@ from pathlib import Path
 from . import __version__, config, osal
 
 SRC = Path(__file__).resolve().parent.parent
+TASK = "foreman-task.pyw"
+# 用一个「有控制台但不显示」的 python 来跑：它再启动的 claude、git、lark-cli 会共用这个控制台，不会一个个闪窗口
+TASK_CODE = """# 由 foreman 自动生成，给 Windows 任务计划程序用。
+import os, subprocess, sys
+from pathlib import Path
+
+home = Path(__file__).resolve().parent.parent
+env = {**os.environ, "FOREMAN_HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1",
+       "PYTHONPATH": str(home / "app" / (home / "app" / "CURRENT").read_text("utf-8").strip())}
+saved = home / "state" / "task-path.txt"
+if saved.exists():
+    env["PATH"] = saved.read_text("utf-8") + os.pathsep + env.get("PATH", "")
+with open(home / "state" / f"task-{sys.argv[1]}.log", "ab") as log:
+    sys.exit(subprocess.run([str(Path(sys.executable).with_name("python.exe")), "-m", "foreman", *sys.argv[1:]],
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, creationflags=0x08000000).returncode)
+"""
 
 
 def _files(root: Path) -> list[Path]:
@@ -52,11 +68,11 @@ def sync() -> str:
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, to)
         shutil.rmtree(dst, ignore_errors=True)
-        tmp.rename(dst)
+        config.retry(lambda: tmp.rename(dst))
         write_launcher()
         cur = home / "app" / "CURRENT"
         cur.with_suffix(".tmp").write_text(ver, "utf-8")
-        cur.with_suffix(".tmp").replace(cur)
+        config.retry(lambda: cur.with_suffix(".tmp").replace(cur))
         old = sorted((d for d in (home / "app").iterdir() if d.is_dir() and d != dst), key=lambda d: -d.stat().st_mtime)
         for d in old[1:]:                             # 留上一版，方便退回
             shutil.rmtree(d, ignore_errors=True)
@@ -70,7 +86,7 @@ def write_launcher() -> None:
     home = config.home()
     b = home / "bin" / "foreman"
     b.parent.mkdir(parents=True, exist_ok=True)
-    q = lambda p: "'" + str(p).replace("'", "'\\''") + "'"
+    q = lambda p: "'" + Path(p).as_posix().replace("'", "'\\''") + "'"
     b.write_text(f"""#!/bin/sh
 # 固定入口，由 foreman 自动生成；定时任务和后台会话都用它。
 FOREMAN_HOME={q(home)}
@@ -79,9 +95,22 @@ PYTHONPATH="$FOREMAN_HOME/app/$(cat "$FOREMAN_HOME/app/CURRENT")"
 export PYTHONPATH
 export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
 exec {q(sys.executable)} -m foreman "$@"
-""", "utf-8")
+""", "utf-8", newline="\n")
     b.chmod(0o755)
+    if sys.platform == "win32":
+        (b.parent / TASK).write_text(TASK_CODE, "utf-8")
+
+
+def env() -> dict[str, str]:
+    """用装好的那份引擎所需的环境变量。"""
+    return {"FOREMAN_HOME": str(config.home()), "PYTHONPATH": str(config.home() / "app" / current()),
+            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
 
 
 def launcher() -> list[str]:
-    return [str(config.home() / "bin" / "foreman")]
+    """定时任务登记用的命令。Windows 任务计划程序不认 sh 脚本，改用 pythonw，也就没有黑窗口。"""
+    b = config.home() / "bin"
+    if sys.platform != "win32":
+        return [str(b / "foreman")]
+    w = Path(sys.executable).with_name("pythonw.exe")
+    return [str(w if w.exists() else sys.executable), str(b / TASK)]

@@ -26,7 +26,7 @@
 | 岗位和职责 | `profile.role`、`profile.duties` |
 | 信息源开关 | `FM setup sources <要开的全部名称…>`，不带名称是查看 |
 | 登记代码仓库 | `FM setup repo <绝对路径> --base <基线分支> [--test-dir 子目录] -- <测试命令…>` |
-| 自己的只读命令 | `readonly_commands`：`[{"command": "/绝对路径/命令", "desc": "用途"}]` |
+| 自己的只读命令 | `readonly_commands`：`[{"command": "/绝对路径/命令", "desc": "用途"}]`；Windows 路径用正斜杠，如 `C:/tools/x.exe` |
 
 **列表都是整体替换**：改之前先用 `FM config` 看原来的，把要保留的一起写上。
 

@@ -1,6 +1,7 @@
 """文字处理、脱敏、日志。"""
 from __future__ import annotations
 
+import os
 import re
 import sys
 from datetime import datetime
@@ -18,6 +19,12 @@ def log(msg: str) -> None:
         h.write(line + "\n")
 
 
+def clean_env() -> dict[str, str]:
+    """给新会话用的环境变量：不带外层会话的标识；git bash 的位置要留着。"""
+    return {k: v for k, v in os.environ.items()
+            if k == "CLAUDE_CODE_GIT_BASH_PATH" or not k.startswith(("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT"))}
+
+
 def text_of(v) -> str:
     if v is None:
         return ""
@@ -28,7 +35,7 @@ def text_of(v) -> str:
 
 def tidy(s: str) -> str:
     """通知里不出现本地路径；长链接换成短文字。"""
-    s = re.sub(r"`?(?:/Users|/home|/private|/tmp|[A-Z]:\\)[/\\]?[^\s`，。；）)]*`?", "本地文件", s or "")
+    s = re.sub(r"`?(?:/Users|/home|/private|/tmp|(?<![A-Za-z])[A-Za-z]:[/\\](?!/))[/\\]?[^\s`，。；）)]*`?", "本地文件", s or "")
     s = re.sub(r"\[(?:https?://[^\]]*)\]\((https?://[^)\s]+)\)", r"[链接](\1)", s)
     s = re.sub(r"(?<![(\[])(https?://[^\s)）\]]+)", r"[链接](\1)", s)
     return s.strip()

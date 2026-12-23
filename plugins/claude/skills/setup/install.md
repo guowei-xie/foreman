@@ -3,10 +3,12 @@
 先运行 `FM setup status`（要十几秒），用一行列出已完成和未完成的步骤，从 `next` 开始往下做，已完成的跳过。每做完一步就继续下一步，不用重跑全部状态。
 如果第一条命令输出 NEED_PYTHON，说明缺 Python：征得同意后，有 uv 就运行 `uv python install 3.12`，没有就请用户从 python.org 安装，再重来。
 
+**Windows**：`FM` 只能用 Bash 工具运行，不要用 PowerShell。没有 Bash 工具，说明缺 Git for Windows：征得同意后用 PowerShell 运行 `winget install --id Git.Git -e`，装完请用户重开 Claude Code 再来。后台会话也靠它执行命令，不能跳过。
+
 顺序：先聊几句定好偏好（profile、sources、brief、repos 一起），再做必须的接入（lark、board、notify、schedule）。
 
 ## env 运行环境
-看 `env` 里哪项不行。缺 lark-cli：征得同意后运行 `npm install -g @larksuite/cli`；没有 npm 就请用户先装 Node.js。
+看 `env` 里哪项不行。缺 Git Bash（只有 Windows 会列出）：见上面。缺 lark-cli：征得同意后运行 `npm install -g @larksuite/cli`；没有 npm 就请用户先装 Node.js。
 
 ## consent 同意读取范围
 原样说明这几点，再用 AskUserQuestion 问是否同意：
