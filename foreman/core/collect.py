@@ -220,6 +220,22 @@ def preplan(app: App, new: list[dict]) -> None:
             x["plan"] = r
 
 
+def _notices(app: App) -> Path:
+    return app.home / "state" / "notices.json"
+
+
+def upgrade_notice(app: App) -> str:
+    """从没有「预出 plan」的版本升级上来的，在第一份简报里说明一次。发出去了才算说过；新装的和已关掉的不用说。"""
+    seen = config.read_json(_notices(app), {})
+    if "preplan" in seen:
+        return ""
+    if not _state(app).exists() or not app.cfg["preplan"] or not app.agent.enforces_caps:
+        config.write_json(_notices(app), {**seen, "preplan": "不用提醒"})
+        return ""
+    return ("新建议现在会先备好 plan：**带 📋 的卡拖到「交给 agent」就直接执行**，不再先出方案给你审；写了「我的反馈」再拖，也是带着反馈直接执行。"
+            "想保持原来的流程，在 Claude Code 里运行 /foreman:setup 关掉预出 plan")
+
+
 # ---------------------------------------------------------------- 主流程
 def once(app: App, *, dry: bool = False, since: datetime | None = None, material: Path | None = None,
          wait=None, entry: dict | None = None, now_: bool = False) -> brief.Note:
@@ -228,6 +244,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
     now = datetime.now().replace(microsecond=0)
     app, base = copy.copy(app), app.cfg["brief"]
     app.cfg, app.base_brief = {**app.cfg, "brief": rhythm.content(base, entry)}, base
+    notice = "" if dry else upgrade_notice(app)       # 要在写入本次状态之前判断是不是老用户
     if material:
         meta = config.read_json(material / "来源.json", {})
         g = {"got": meta.get("got") or {}, "failed": meta.get("failed") or {}, "start": datetime.fromisoformat(meta["start"]) if meta.get("start") else now, "shared": {}}
@@ -267,7 +284,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
             warnings.append("调度盘点失败：" + clip(str(e), 80))
         preplan(app, data["new"])                     # 在合并重复之后：并掉的不白出
         hand_over(app, data, kept)
-    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings,
+    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, notice=notice,
                 self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept + again])
     note = brief.build(app, data)
     write(day / "简报.md", brief.as_text(note) + "\n\n---\n\n" + (res.get("brief") or "")
@@ -275,9 +292,11 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
     if dry:
         return note
     config.write_json(app.home / "state" / "last_brief.json", data)
-    if (entry or {}).get("empty") == "skip" and not data["missing"] and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
+    if (entry or {}).get("empty") == "skip" and not data["missing"] and not notice and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
         log(f"「{entry['name']}」没有内容，按设置不发")
     elif app.notifier.send(note, now=now_):           # 真的发出去了才算提醒过
+        if notice:
+            config.write_json(_notices(app), {**config.read_json(_notices(app), {}), "preplan": now.isoformat()})
         cut = f"{now - timedelta(days=REMIND_DAYS):%Y-%m-%d}"
         old = {k: v for k, v in config.read_json(_reminded(app), {}).items() if v["date"] >= cut}
         if show_self:

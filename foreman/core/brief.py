@@ -38,7 +38,7 @@ def build(app: App, data: dict) -> Note:
         return redact((f"**{x['优先级']}** " if x.get("优先级") else "") + (f"[{x['标题']}]({url})" if url else x["标题"])
                       + (f"　[打开]({x['链接']})" if x.get("链接") else "") + (f"　<font color='grey'>{why}</font>" if why else "") + plan(x.get("plan")))
 
-    secs = []
+    secs = [("🔔 升级后的变化（只提醒这一次）", [data["notice"]])] if data.get("notice") else []
     for k in b["sections"]:
         rows = [redact(clip(tidy(data["overview"]).replace("\n", " "), 160))] if k == "overview" and data.get("overview") else \
             [row(x) for x in data.get(k) or []] if k != "overview" else []

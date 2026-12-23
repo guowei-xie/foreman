@@ -160,3 +160,41 @@ def test_brief_levels(app):
     data = {"new": [{"标题": "甲", "说明": "x", "plan": {"一句话": "先查再写", "待你定": 0}}]}
     app.cfg["brief"] = {**app.cfg["brief"], "detail": "简要"}
     assert "📋" in str(brief.build(app, data).sections) and "先查再写" not in str(brief.build(app, data).sections)
+
+
+@pytest.fixture
+def old_user(app):
+    config.write_json(app.home / "state" / "collect.json", {"sources": {}})
+
+
+def test_upgraded_user_is_told_once(app, old_user, monkeypatch):
+    app.notifier.inner.ok = False
+    first = lambda: collected(app, monkeypatch, [], []).sections[0]
+    assert "升级后的变化" in first()[0]
+    app.notifier.inner.ok = True
+    head, rows = first()
+    assert "升级后的变化" in head and "直接执行" in rows[0] and "/foreman:setup" in rows[0], "没发出去不算提醒过"
+    assert "升级后的变化" not in str(collected(app, monkeypatch, [], []).sections)
+
+
+def test_new_or_opted_out_user_is_not_told(app, monkeypatch):
+    for _ in range(2):
+        assert "升级后的变化" not in str(collected(app, monkeypatch, [], []).sections), "新装的一直不提醒"
+    (app.home / "state" / "notices.json").unlink()
+    app.cfg = config.update({"preplan": False})
+    assert "升级后的变化" not in str(collected(app, monkeypatch, [], []).sections)
+
+
+def test_preview_does_not_use_up_the_notice(app, old_user, monkeypatch):
+    monkeypatch.setattr(sources, "BUILTIN", [Fake("a")])
+    app.agent.replies = [["===JSON===\n" + json.dumps(RESULT, ensure_ascii=False) + "\n===END==="]]
+    collect.once(app, dry=True)
+    assert not (app.home / "state" / "notices.json").exists()
+
+
+def test_notice_is_sent_even_when_brief_is_empty(app, old_user, monkeypatch):
+    monkeypatch.setattr(sources, "BUILTIN", [Fake("a")])
+    monkeypatch.setattr(ledger, "review", lambda a: {"merged": [], "gone": [], "order": [], "hints": [], "overview": ""})
+    app.agent.replies = [["===JSON===\n" + json.dumps({**RESULT, "new": [], "self": []}, ensure_ascii=False) + "\n===END==="]]
+    collect.once(app, entry={"name": "收尾", "at": ["18:30"], "empty": "skip"})
+    assert len(app.notifier.inner.sent) == 1
