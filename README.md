@@ -42,6 +42,16 @@
 /foreman:setup
 ```
 
+也可以让 Agent 帮你装，把这段话发给 Claude Code：
+
+```
+帮我安装 foreman 插件（https://github.com/guowei-xie/foreman）：
+1. 运行 claude plugin marketplace add https://github.com/guowei-xie/foreman.git
+2. 运行 claude plugin install foreman@foreman
+3. 装好后提醒我输入 /reload-plugins，再带我走 /foreman:setup 向导
+需要我决定、授权或提供信息时先问我，不要替我选。
+```
+
 向导会带你完成环境检查、飞书授权、选信息源、建看板、接通知、设简报和定时任务。中断了重新运行 `/foreman:setup` 会接着做。
 
 需要：Python 3.10+、[lark-cli](https://www.npmjs.com/package/@larksuite/cli)、Claude Code；Windows 还需要 [Git for Windows](https://git-scm.com/downloads/win)，后台会话靠它执行命令。引擎只用 Python 标准库。
