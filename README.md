@@ -56,6 +56,24 @@
 
 需要：Python 3.10+、[lark-cli](https://www.npmjs.com/package/@larksuite/cli)、Claude Code；Windows 还需要 [Git for Windows](https://git-scm.com/downloads/win)，后台会话靠它执行命令。引擎只用 Python 标准库。
 
+## 升级
+
+默认不会自动升级。有新版本时：
+
+1. 在终端运行：
+   ```
+   claude plugin marketplace update foreman
+   claude plugin update foreman@foreman
+   ```
+2. 在已经打开的 Claude Code 会话里输入 `/reload-plugins`，或重开 Claude Code。
+3. 运行一次 `/foreman:setup`，把后台同步到新版本。**这一步不能省**：定时任务用的是 `~/.foreman` 里的一份拷贝，只更新插件，后台仍在跑旧版。后台正在处理卡片或出简报时会先不换，过一会儿再运行一次。
+
+配置、看板和卡片都会保留，不用重新安装。
+
+想自动更新插件：输入 `/plugin`，进入 Marketplaces，选 foreman，打开自动更新。插件更新后仍要做第 2、3 步。
+
+从 0.4 或更早的版本升级：新建议默认会先备好 plan，拖一次就直接执行；升级后的第一份简报会提醒一次。想保持原来的流程，见[「预出 plan」](#预出-plan)。
+
 ## 命令
 
 | 命令 | 作用 |
