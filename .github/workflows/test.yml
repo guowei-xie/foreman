@@ -5,9 +5,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]          # 支持 Windows 后再加 windows-latest
         python: ["3.10", "3.13"]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest               # macOS 机器常常排不到；只在 macOS 上能跑的用例见 macos.yml
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v4
@@ -15,4 +14,4 @@ jobs:
         with: {python-version: "${{ matrix.python }}"}
       - run: pip install pytest
       - run: python scripts/check_private.py
-      - run: python -m pytest -q
+      - run: python -m pytest -q -rs

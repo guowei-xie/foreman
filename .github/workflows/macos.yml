@@ -1,0 +1,12 @@
+name: macos
+on: workflow_dispatch                    # 手动触发：定时任务、开终端这类只在 macOS 上能跑的用例
+jobs:
+  test:
+    runs-on: macos-latest
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install pytest
+      - run: python -m pytest -q

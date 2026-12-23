@@ -10,6 +10,15 @@ from foreman.boards.base import FIELDS, Board             # noqa: E402
 from foreman.core.app import App                          # noqa: E402
 from foreman.notify.base import Notifier                  # noqa: E402
 
+if sys.platform == "linux":            # 引擎还不支持 Linux；CI 在 Linux 上测与系统无关的逻辑，文件锁等 POSIX 部分借用 macOS 的实现
+    from foreman.osal.macos import MacOS
+
+    class Posix(MacOS):
+        def schedule_status(self):     # 没有 launchctl：当作定时任务都没登记
+            return dict.fromkeys(("poll", "collect"), False)
+
+    osal.current = Posix
+
 PLAN = "===PLAN===\n# 计划\n步骤\n===SUMMARY===\n一句话结论\n待你定：要不要去重"
 DONE = "===DELIVERY===\n做完了\n- 要点\n===FACTS===\n- 口径是父订单号（出处：文档）"
 
