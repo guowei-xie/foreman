@@ -2,6 +2,7 @@
 import json
 import runpy
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,9 @@ def test_exec_writes_only_own_dirs(tmp_path):
     doc = Claude.tools(perms.exec_caps(cfg, "r1", tmp_path / "w", False, ["TOK"]))
     code = Claude.tools(perms.exec_caps(cfg, "r1", tmp_path / "w", True, []))
     w = lambda ts: [x for x in ts if x.startswith("Write")]
-    assert w(doc) == [f"Write(/{tmp_path}/w/**)"] and w(code)[1] == f"Write(/{tmp_path}/app-foreman-r1/**)"
+    root = tmp_path.as_posix()
+    root = f"//{root[0].lower()}{root[2:]}" if root[1] == ":" else f"/{root}"
+    assert w(doc) == [f"Write({root}/w/**)"] and w(code)[1] == f"Write({root}/app-foreman-r1/**)"
     assert "Bash(lark-cli docs +update --doc TOK:*)" in doc and not [x for x in code if "+update" in x]
 
 
@@ -79,7 +82,8 @@ def test_config_keeps_defaults_and_secrets_private():
     config.update({"brief": {"max_new": 3}})
     assert config.load()["brief"]["detail"] == "标准" and config.raw() == {"brief": {"max_new": 3}}
     config.set_secret("k", "v")
-    assert (config.home() / "secrets.json").stat().st_mode & 0o077 == 0
+    if sys.platform != "win32":                       # Windows 没有这组权限位，靠用户目录本身只有本人能读
+        assert (config.home() / "secrets.json").stat().st_mode & 0o077 == 0
 
 
 def test_sources_follow_role_and_dependencies():
@@ -141,7 +145,7 @@ def test_schedule_requires_consent_and_board():
 def test_engine_installs_and_launcher_works():
     assert install.sync() == "updated" and install.sync() == "same"
     r = subprocess.run([*install.launcher(), "--version"], capture_output=True, text=True)
-    assert r.returncode == 0 and r.stdout.strip()
+    assert r.returncode == 0 and (r.stdout.strip() or sys.platform == "win32")      # pythonw 没有输出，内容在 test_windows 里查
 
 
 def test_engine_not_swapped_while_cards_run():
