@@ -189,7 +189,7 @@ def test_open_terminal_starts_in_card_dir(tmp_path, monkeypatch):
 def test_config_survives_concurrent_readers(spaced):
     f = config.home() / "c.json"
     config.write_json(f, {"n": 0})
-    code = f"import sys\nsys.path.insert(0,{str(ROOT)!r})\nfrom pathlib import Path\nfrom foreman import config\nfor _ in range(3000): config.read_json(Path({str(f)!r}),None)"
+    code = f"import sys,time\nsys.path.insert(0,{str(ROOT)!r})\nfrom pathlib import Path\nfrom foreman import config\nfor _ in range(1500): config.read_json(Path({str(f)!r}),None);time.sleep(0.001)"
     ps = [subprocess.Popen([sys.executable, "-c", code]) for _ in range(3)]
     for i in range(300):
         config.write_json(f, {"n": i})

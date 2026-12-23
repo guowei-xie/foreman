@@ -35,7 +35,7 @@ def home() -> Path:
     return Path(os.environ.get("FOREMAN_HOME") or "~/.foreman").expanduser()
 
 
-def retry(fn, times: int = 20):
+def retry(fn, times: int = 100):
     """Windows 上别的进程正好开着同一个文件时，替换和读取会短暂被拒。"""
     for i in range(times):
         try:
