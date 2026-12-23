@@ -27,7 +27,8 @@ RESULT = {"new": [{"标题": "写清单", "任务说明": "x", "下一步": "有
 
 
 @pytest.fixture
-def srcs(monkeypatch):
+def srcs(app, monkeypatch):
+    app.cfg = config.update({"preplan": False})       # 这里只测采集和简报；预出 plan 见 test_preplan.py
     a, b = Fake("a"), Fake("b")
     monkeypatch.setattr(sources, "BUILTIN", [a, b])
     monkeypatch.setattr(ledger, "review", lambda app: {"merged": [], "gone": [], "order": [], "hints": [], "overview": "概览"})

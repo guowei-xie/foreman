@@ -75,11 +75,17 @@ def context(cid: str) -> str:
             "和本任务口径不一致或可能已过时的，以你核实的为准，并在 plan 里注明。\n" + "\n".join(parts) + "\n") if parts else ""
 
 
+def touched(st: dict | None) -> bool:
+    """有会话、不能自动合并。只是预出了 plan、你还没动过的不算。"""
+    pre = (st or {}).get("preplan")
+    return bool((st or {}).get("session")) and (not pre or bool(pre.get("taken")))
+
+
 def _ask(app: App, cards: list[dict], states: dict, d: dict) -> dict:
     w = app.home / "state" / "review"
     config.write_json(w / "看板卡片.json", [
         {"id": c["id"], "标题": c["标题"], "泳道": c.get("状态"), "进度": c.get("进度"), "收起": c["收起"], "优先级": c.get("优先级"),
-         "生成日期": c.get("生成日期"), "已被agent碰过": bool((states.get(c["id"]) or {}).get("session")),
+         "生成日期": c.get("生成日期"), "已被agent碰过": touched(states.get(c["id"])),
          "任务说明": (c.get("任务说明") or "")[:400], "依据": (c.get("依据") or "")[:600], "最新进展": (c.get("最新进展") or "")[:800]} for c in cards])
     config.write_json(w / "全局台账.json", d["cards"])
     return json.loads(app.ask(fill("review"), Caps(), w, "json")["result"])
@@ -133,7 +139,7 @@ def review(app: App) -> dict:
         _sync(d, list(fresh.values()))
         _judge(d, res, set(fresh), today)
         in_lane = lambda i: i in fresh and fresh[i].get("状态") == LANE_SUGGEST and not fresh[i]["收起"]
-        ok = lambda i: in_lane(i) and not (states.get(i) or {}).get("session")
+        ok = lambda i: in_lane(i) and not touched(states.get(i))
 
         merged, gone = [], set()
         for m in res.get("merge") or []:

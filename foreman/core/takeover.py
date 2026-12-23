@@ -29,6 +29,8 @@ class Refused(Exception):
 def _mark(app: App, card: dict, st: dict, auto: bool, where: str = "") -> None:
     st["takeover"] = {"at": time.time(), "auto": auto, "lane": card.get("状态") if card.get("状态") != LANE_AGENT else LANE_DONE if st.get("phase") == "done" else LANE_ME,
                       "progress": card.get("进度"), "next": card.get("下一步")}
+    if st.get("preplan"):
+        st["preplan"]["taken"] = True                 # 你在会话里聊过：之后不再自动并入别的卡
     app.save(card["id"], st)
     app.board.update(card["id"], {"状态": LANE_ME, "进度": P_TAKEN,
                                   "下一步": f"会话正在{where}打开着，后台已暂停；关掉会话或用 /foreman:handback 交还后继续" if auto else NEXT})

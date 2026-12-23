@@ -18,10 +18,11 @@ from ..prompts import fill
 from ..sources.base import Ctx
 from ..sources.feishu_chat import FeishuChat, sent_at
 from ..util import clip, log, redact, write
-from . import brief, clock, ledger, recap
+from . import brief, clock, flow, ledger, recap
 from .app import App
 
 KEEP_DAYS, REMIND_DAYS, OPEN_DAYS = 30, 30, 3
+PREPLAN_SECONDS = 1800                                # 预出 plan 到这个时长就不再开新的，免得简报太晚
 
 
 def _state(app: App) -> Path:
@@ -206,6 +207,19 @@ def _preview(app: App, res: dict, cards: list[dict]) -> dict:
             "updates": pick("updates", "进展"), "revive": pick("revive", "原因"), "done": pick("done", "证据")}
 
 
+def preplan(app: App, new: list[dict]) -> None:
+    """开着「预出 plan」时，逐张给新建议出 plan。哪张没出成都不影响简报。"""
+    if not app.cfg["preplan"] or not app.agent.enforces_caps:      # 不能执行的 Agent 预出了也没法直接执行
+        return
+    begin = time.monotonic()
+    for i, x in enumerate(new):
+        if time.monotonic() - begin >= PREPLAN_SECONDS:
+            log(f"预出 plan 已满 {PREPLAN_SECONDS // 60} 分钟，剩下 {len(new) - i} 张拖了再出")
+            return
+        if r := flow.preplan(app, x["id"]):
+            x["plan"] = r
+
+
 # ---------------------------------------------------------------- 主流程
 def once(app: App, *, dry: bool = False, since: datetime | None = None, material: Path | None = None,
          wait=None, entry: dict | None = None, now_: bool = False) -> brief.Note:
@@ -251,6 +265,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         except Exception as e:
             log(f"调度盘点失败：{e}")
             warnings.append("调度盘点失败：" + clip(str(e), 80))
+        preplan(app, data["new"])                     # 在合并重复之后：并掉的不白出
         hand_over(app, data, kept)
     data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings,
                 self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept + again])
