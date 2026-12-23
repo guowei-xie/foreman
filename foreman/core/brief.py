@@ -26,19 +26,25 @@ def build(app: App, data: dict) -> Note:
     b = app.cfg["brief"]
     n = WHY[b["detail"]]
 
+    def plan(p: dict | None) -> str:
+        if not p:
+            return ""
+        return "　📋" + (" " + clip(tidy(p["一句话"]).replace("\n", " "), max(n, 60)) if n else "") + (f"（{p['待你定']} 点待你定）" if p["待你定"] else "")
+
     def row(x: dict) -> str:
         url = app.board.url(x["id"]) if x.get("id") else ""
         why = x.get("详述") if b["detail"] == "详细" and x.get("详述") else x.get("说明")
         why = clip(tidy(why or "").replace("\n", " "), n) if n else ""
         return redact((f"**{x['优先级']}** " if x.get("优先级") else "") + (f"[{x['标题']}]({url})" if url else x["标题"])
-                      + (f"　[打开]({x['链接']})" if x.get("链接") else "") + (f"　<font color='grey'>{why}</font>" if why else ""))
+                      + (f"　[打开]({x['链接']})" if x.get("链接") else "") + (f"　<font color='grey'>{why}</font>" if why else "") + plan(x.get("plan")))
 
     secs = []
     for k in b["sections"]:
         rows = [redact(clip(tidy(data["overview"]).replace("\n", " "), 160))] if k == "overview" and data.get("overview") else \
             [row(x) for x in data.get(k) or []] if k != "overview" else []
         if rows:
-            secs.append((HEADS[k].format(n=len(rows)), rows))
+            ready = k == "new" and any(x.get("plan") for x in data["new"])
+            secs.append((HEADS[k].format(n=len(rows)) + ("；带 📋 的 plan 已备好，拖了直接执行" if ready else ""), rows))
     warn = [f"{t}今天没取到，下次会补上" for t in data.get("missing") or []] + list(data.get("warnings") or [])
     if warn:
         secs.append(("⚠️ 这份简报不完整", warn))
@@ -55,8 +61,10 @@ def as_text(note: Note) -> str:
 
 SAMPLE = {
     "title": "☀️ 每日简报 01-15",
-    "new": [{"标题": "给小王整理测试清单", "优先级": "P0", "说明": "小王周三开测，在等清单", "详述": "小王周三开始测试新版报表，昨天在项目群问清单什么时候能给，目前只有零散的聊天记录"},
-            {"标题": "汇总本周用户反馈", "优先级": "P1", "说明": "周五例会要用", "详述": "周五例会第一个议题是用户反馈，素材散在三个群里，需要先归类"}],
+    "new": [{"标题": "给小王整理测试清单", "优先级": "P0", "说明": "小王周三开测，在等清单", "详述": "小王周三开始测试新版报表，昨天在项目群问清单什么时候能给，目前只有零散的聊天记录",
+             "plan": {"一句话": "从聊天记录里归出 20 条用例，按模块列成清单", "待你定": 1}},
+            {"标题": "汇总本周用户反馈", "优先级": "P1", "说明": "周五例会要用", "详述": "周五例会第一个议题是用户反馈，素材散在三个群里，需要先归类",
+             "plan": {"一句话": "汇总三个群的反馈，归类后给出优先级建议", "待你定": 0}}],
     "self": [{"标题": "回复小李的排期问题", "链接": "https://example.com", "说明": "他昨天 17:20 问的，还没人回"}],
     "updates": [{"标题": "对比两个供应商报价", "说明": "供应商 B 发来了新报价单"}],
     "revive": [], "done": [{"标题": "更新值班表", "说明": "你昨天已发到群里"}],

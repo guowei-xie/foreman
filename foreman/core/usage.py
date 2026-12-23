@@ -27,6 +27,7 @@ def overview(app: App, now: datetime | None = None) -> dict:
     return {
         "节奏": rhythm.describe(cfg, now), "岗位": cfg["profile"],
         "简报": {"板块": [config.SECTIONS[s] for s in b["sections"]], "详略": b["detail"], "每份最多新建议": b["max_new"], "偏好": b["preference"]},
+        "预出 plan": "开" if cfg["preplan"] else "关",
         "信息源": {"开着": [title[n] for n in title if n in on], "没开": [title[n] for n in title if n not in on]},
         "忽略规则": cfg["ignore_rules"], "屏蔽的群": cfg["chat_blacklist"], "代码仓库": [r["name"] for r in cfg["repos"]],
         "近 30 天的建议": {"总数": len(cards), "搁置": [c["标题"] for c in shelved][-20:], "超过 7 天没动": [c["标题"] for c in waiting if born(c) < week][-20:],

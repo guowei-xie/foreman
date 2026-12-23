@@ -34,7 +34,7 @@ SCHEMA = [
     {"name": "优先级", "type": "select", "multiple": False, "options": _opts(*zip(PRIORITIES, ("Orange", "Wathet", "Yellow")))},
     _text("下一步", "一句话：该你做什么（建议泳道里是「为什么现在值得做」）"),
     _text("最新进展", "agent 写给你的最新内容：plan 摘要 / 要问你的问题 / 产物摘要与链接 / 出错原因"),
-    _text("我的反馈", "写完后把卡片拖到「交给 agent」才生效：审核 plan 时=按意见改；回答问题时=带着回答继续；完成后=按意见返工"),
+    _text("我的反馈", "写完后把卡片拖到「交给 agent」才生效：建议里 plan 已备好时=带着它直接执行；审核 plan 时=按意见改；回答问题时=带着回答继续；完成后=按意见返工"),
     _text("任务说明", "要 agent 做什么、产出是什么（完整描述）"),
     {"name": "类型", "type": "select", "multiple": False, "options": _opts(*zip(TYPES, ("Orange", "Gray")))},
     _text("依据", "来自哪条消息 / 会议 / 日程，带链接"),
