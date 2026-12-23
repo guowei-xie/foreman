@@ -4,7 +4,7 @@
 
 它不会代你发消息、审批、分享文档，也不会推送或合并代码。
 
-> 支持 macOS，配合 Claude Code 和飞书使用。
+> 支持 macOS 和 Windows，配合 Claude Code 和飞书使用。WSL 用户请装在 Windows 本体。
 
 ## 核心功能
 
@@ -44,7 +44,7 @@
 
 向导会带你完成环境检查、飞书授权、选信息源、建看板、接通知、设简报和定时任务。中断了重新运行 `/foreman:setup` 会接着做。
 
-需要：Python 3.10+、[lark-cli](https://www.npmjs.com/package/@larksuite/cli)、Claude Code。引擎只用 Python 标准库。
+需要：Python 3.10+、[lark-cli](https://www.npmjs.com/package/@larksuite/cli)、Claude Code；Windows 还需要 [Git for Windows](https://git-scm.com/downloads/win)，后台会话靠它执行命令。引擎只用 Python 标准库。
 
 ## 命令
 
