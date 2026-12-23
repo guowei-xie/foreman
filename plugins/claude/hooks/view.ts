@@ -35,29 +35,36 @@ export const firstShown = (count: number, selected: number, room: number) =>
 export type Action =
   | { key: string; label: string; kind: 'run'; argv: string[]; busy: string; opens?: true }
   | { key: string; label: string; kind: 'plan' }
-  | { key: string; label: string; kind: 'back' }
+  | { key: string; label: string; kind: 'handback' }
 
-/** 一张卡现在能做的事，最可能要做的排第一。 */
+/** 一张卡现在能做的事。第一项是默认选中的，所以接管、停下后台这类会改状态的不放第一。 */
 export function actions(c: Card): Action[] {
-  const list: Action[] = []
-  if (c.running) {
-    list.push({ key: 'stop', label: '停下后台并接管（已做的部分保留在会话里）', kind: 'run', argv: ['take', c.id, '--stop'], busy: '正在停下后台，最多一分钟…', opens: true })
-  } else if (c.taken) {
-    list.push({ key: 'take', label: '重新打开会话', kind: 'run', argv: ['take', c.id], busy: '正在打开会话…', opens: true })
-    const back = (mode: string, label: string) =>
-      list.push({ key: mode, label, kind: 'run', argv: ['handback', mode, c.id], busy: '正在交还…' })
-    back('done', '交还：已完成，只整理产物并交付')
-    back('continue', '交还：按我改的继续执行')
-    back('replan', '交还：重新出 plan')
-    list.push({ key: 'cancel', label: '取消接管，恢复原状（后台不运行）', kind: 'run', argv: ['cancel', c.id], busy: '正在恢复…' })
-  } else {
-    list.push({ key: 'take', label: '接管并打开会话（后台不再碰这张卡）', kind: 'run', argv: ['take', c.id], busy: '正在接管…', opens: true })
+  const board: Action = { key: 'board', label: '在看板打开这张卡', kind: 'run', argv: ['open', c.id, 'board'], busy: '正在打开看板…' }
+  const look: Action[] = c.product
+    ? [{ key: 'product', label: '看产物（在浏览器打开）', kind: 'run', argv: ['open', c.id, 'product'], busy: '正在打开产物…' }]
+    : c.plan ? [{ key: 'plan', label: '看 plan', kind: 'plan' }] : []
+  if (c.taken && !c.running) {
+    return [
+      { key: 'take', label: '打开会话', kind: 'run', argv: ['take', c.id], busy: '正在打开会话…', opens: true },
+      { key: 'handback', label: '交还…', kind: 'handback' },
+      ...look, board,
+    ]
   }
-  if (c.plan) list.push({ key: 'plan', label: '看 plan', kind: 'plan' })
-  if (c.product) list.push({ key: 'product', label: '在浏览器打开产物', kind: 'run', argv: ['open', c.id, 'product'], busy: '正在打开产物…' })
-  list.push({ key: 'board', label: '在看板打开这张卡', kind: 'run', argv: ['open', c.id, 'board'], busy: '正在打开看板…' })
-  list.push({ key: 'back', label: '返回列表', kind: 'back' })
-  return list
+  const take: Action = c.running
+    ? { key: 'stop', label: '停下后台并接管（已做的部分保留在会话里）', kind: 'run', argv: ['take', c.id, '--stop'], busy: '正在停下后台，最多一分钟…', opens: true }
+    : { key: 'take', label: '接管并打开会话（后台不再碰这张卡）', kind: 'run', argv: ['take', c.id], busy: '正在接管…', opens: true }
+  return look.length ? [...look, take, board] : [board, take]
+}
+
+/** 选「交还…」之后：怎么交还。 */
+export function handbacks(c: Card): Action[] {
+  const back = (mode: string, label: string): Action => ({ key: mode, label, kind: 'run', argv: ['handback', mode, c.id], busy: '正在交还…' })
+  return [
+    back('done', '已完成：只整理产物并交付'),
+    back('continue', '按我改的继续执行'),
+    back('replan', '重新出 plan'),
+    { key: 'cancel', label: '没改什么：恢复接管前的样子，后台不运行', kind: 'run', argv: ['cancel', c.id], busy: '正在恢复…' },
+  ]
 }
 
 /** 命令成功后给用户看的话。 */

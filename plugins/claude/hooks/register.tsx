@@ -4,8 +4,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, UiKeyInput, UiKeyResult } from 'claude-code'
 
-import type { Card, CardsView } from '../types'
-import { actions, EMPTY, firstShown, fitted, matched, outcome, parsed, status, stepped, width } from './view'
+import type { Card, CardsView, Screen } from '../types'
+import { actions, EMPTY, firstShown, fitted, handbacks, matched, outcome, parsed, status, stepped, width } from './view'
 import type { Action } from './view'
 
 const PANE = 'foreman-cards'
@@ -46,6 +46,12 @@ export const register: Register = on => {
 
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'down' }, ($, e, next) => move($, e, next, 1))
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'up' }, ($, e, next) => move($, e, next, -1))
+  on('ui.key', { component: 'Pane', requestId: PANE, key: 'left' }, async ($, e, next) => {
+    const { screen } = await read($, view)
+    if (screen === 'list' || screen === 'loading' || screen === 'busy') return next(e)     // 列表里 ← 留给搜索框
+    void goBack($)
+    return {}
+  })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Input, Button, Markdown } = $.ui.resolve(e)
@@ -53,39 +59,40 @@ export const register: Register = on => {
     const columns = e.props.bodyColumns ?? 80
     const cut = (text: string, room: number) => (e.surface === 'terminal' ? fitted(text, room) : text)
     const card = state.cards.find(c => c.id === state.card)
-    const back = <Button key="back" label="返回列表" autoFocus onPress={() => load($)} />
+    const back = (first: boolean) => <Button key="back" plain label="‹ 返回" {...(first ? { autoFocus: true as const } : {})} onPress={() => goBack($)} />
 
     if (state.screen === 'loading' || state.screen === 'busy') return <Text dimColor>{state.text || '正在读取看板…'}</Text>
     if (state.screen === 'failed' || state.screen === 'message') {
       return (
         <Box flexDirection="column" rowGap={1}>
           <Text>{state.text}</Text>
-          {back}
+          {back(true)}
         </Box>
       )
     }
     if (state.screen === 'plan') {
       return (
         <Box flexDirection="column" rowGap={1}>
-          {back}
+          {back(true)}
           <Markdown text={state.text} />
         </Box>
       )
     }
-    if (state.screen === 'actions' && card) {
+    if ((state.screen === 'actions' || state.screen === 'handback') && card) {
       return (
         <Box flexDirection="column">
+          {back(false)}
           <Text bold>{card.title}</Text>
           <Text dimColor>{facts(card)}</Text>
           {card.opened !== '' && <Text dimColor>会话正在{card.opened}打开着</Text>}
-          {card.next && <Text>下一步：{card.next}</Text>}
+          {state.screen === 'handback' ? <Text>怎么交还？</Text> : card.next && <Text>下一步：{card.next}</Text>}
           <Box flexDirection="column" marginTop={1}>
-            {actions(card).map((a, i) => (
+            {choices(state.screen, card).map((a, i) => (
               <Button key={a.key} plain hotkey={String(i + 1)} label={a.label} {...(i === 0 ? { autoFocus: true as const } : {})} onPress={press => act($, card, a, press.surface)} />
             ))}
           </Box>
           <Box marginTop={1}>
-            <Text dimColor>↑ ↓ 或数字键选择 · ↩ 确定 · ⎋ 关闭</Text>
+            <Text dimColor>↑ ↓ 或数字键选择 · ↩ 确定 · ← 返回 · ⎋ 关闭</Text>
           </Box>
         </Box>
       )
@@ -126,6 +133,9 @@ export const register: Register = on => {
     )
   })
 }
+
+/** 操作页或交还页上能选的。 */
+const choices = (screen: Screen, c: Card) => (screen === 'handback' ? handbacks(c) : actions(c))
 
 const facts = (c: Card) => [c.lane, status(c), c.last].filter(Boolean).join(' · ')
 
@@ -169,12 +179,24 @@ async function pick($: EngineInterface, id?: string) {
   const s = await read($, view)
   const card = id ? s.cards.find(c => c.id === id) : matched(s)[s.selected]
   if (!card) return
-  await update($, view, (v): CardsView => ({ ...v, screen: 'actions', card: card.id }))
-  void focus($, actions(card)[0]!.key)
+  await choose($, card, 'actions')
+}
+
+async function choose($: EngineInterface, card: Card, screen: 'actions' | 'handback') {
+  await update($, view, (v): CardsView => ({ ...v, screen, card: card.id }))
+  void focus($, choices(screen, card)[0]!.key)
+}
+
+/** 退回上一层：交还页和 plan 页回到操作页，其他回到列表。 */
+async function goBack($: EngineInterface) {
+  const s = await read($, view)
+  const card = s.cards.find(c => c.id === s.card)
+  if (card && (s.screen === 'handback' || s.screen === 'plan')) return choose($, card, 'actions')
+  return load($)
 }
 
 async function act($: EngineInterface, card: Card, action: Action, surface: RenderSurface) {
-  if (action.kind === 'back') return load($)
+  if (action.kind === 'handback') return choose($, card, 'handback')
   const mine = ++turn
   if (action.kind === 'plan') {
     let text: string
@@ -212,8 +234,8 @@ async function move($: EngineInterface, e: UiKeyInput, next: (e: UiKeyInput) => 
     return {}
   }
   const card = s.cards.find(c => c.id === s.card)
-  if (s.screen !== 'actions' || !card) return next(e)     // plan 页的 ↑ ↓ 留给滚动
-  const keys = actions(card).map(a => a.key)
+  if ((s.screen !== 'actions' && s.screen !== 'handback') || !card) return next(e)     // plan 页的 ↑ ↓ 留给滚动
+  const keys = choices(s.screen, card).map(a => a.key)
   const to = keys[Math.min(Math.max(keys.indexOf(focused) + step, 0), keys.length - 1)]!
   void focus($, to)
   return {}

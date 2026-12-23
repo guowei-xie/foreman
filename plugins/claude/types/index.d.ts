@@ -19,7 +19,7 @@ export type Card = {
   product: string
 }
 
-export type Screen = 'loading' | 'list' | 'actions' | 'plan' | 'busy' | 'message' | 'failed'
+export type Screen = 'loading' | 'list' | 'actions' | 'handback' | 'plan' | 'busy' | 'message' | 'failed'
 
 export type CardsView = {
   screen: Screen

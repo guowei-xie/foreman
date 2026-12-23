@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { actions, EMPTY, fitted, matched, parsed, stepped, width } from '../hooks/view'
+import { actions, EMPTY, fitted, handbacks, matched, parsed, stepped, width } from '../hooks/view'
 import type { Card } from '../types'
 
 /** foreman 输出的一行。 */
@@ -91,10 +91,34 @@ test('foreman 报错时原样告诉用户', async ($, on) => {
 
 test('不同状态的卡给不同的操作', () => {
   const keys = (c: Card) => actions(c).map(a => a.key)
-  expect(keys(CARDS[0]!)).toEqual(['take', 'plan', 'board', 'back'])
-  expect(keys(CARDS[1]!)).toEqual(['take', 'done', 'continue', 'replan', 'cancel', 'board', 'back'])
-  expect(keys(CARDS[2]!)).toEqual(['stop', 'board', 'back'])
-  expect(actions({ ...CARDS[1]!, plan: 'p', product: 'q' }).length <= 9).toBe(true)
+  expect(keys(CARDS[0]!)).toEqual(['plan', 'take', 'board'])
+  expect(keys({ ...CARDS[0]!, product: 'q' })).toEqual(['product', 'take', 'board'])
+  expect(keys({ ...CARDS[1]!, plan: 'p', product: 'q' })).toEqual(['take', 'handback', 'product', 'board'])
+  expect(keys({ ...CARDS[2]!, plan: 'p' })).toEqual(['plan', 'stop', 'board'])
+  expect(handbacks(CARDS[1]!).map(a => a.key)).toEqual(['done', 'continue', 'replan', 'cancel'])
+})
+
+test('没被接管的卡，默认项不会改状态', () => {
+  for (const c of [CARDS[0]!, CARDS[2]!, { ...CARDS[0]!, plan: '' }]) {
+    expect(['product', 'plan', 'board'].includes(actions(c)[0]!.key)).toBe(true)
+  }
+})
+
+test('交还分两步，返回只退一层', async ($, on) => {
+  const ran = engine(on, argv => (argv[0] === 'cards' ? ok(ROWS) : ok({ 方式: '重新出 plan' })))
+  await $.command.run(OPEN)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await drawn(ui, 'card-b')
+  await ui.press({ key: 'card-b' })
+  await ui.press({ key: 'handback' })
+  await ui.press({ key: 'back' })
+  expect(await ui.find({ key: 'take' })).toBeTruthy()
+  expect(ran.length).toBe(1)
+  await ui.press({ key: 'handback' })
+  await ui.press({ key: 'replan' })
+  expect(ran[1]).toEqual(['handback', 'replan', 'b'])
+  expect((await ui.find({ type: 'Text', text: /已交还/ }))?.text).toMatch(/重新出 plan/)
+  await ui.unmount()
 })
 
 test('移动不越界，中文按两列截断', () => {
