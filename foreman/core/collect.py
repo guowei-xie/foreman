@@ -272,6 +272,8 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
     if not dry:                                       # 看板已写入：先记下时间窗，后面再失败重试也不会重复建卡
         st = config.read_json(_state(app), {})
         config.write_json(_state(app), {"sources": {**st.get("sources", {}), **{k: now.isoformat() for k in g["got"]}}, "last_dir": str(day), "last_ok": now.isoformat()})
+        for f in g["shared"].get("commit", []):       # 来源自己要记的进度（如表格的快照），同样到这一步才算数
+            f()
         try:
             rv = ledger.review(app)
             gone = set(rv["gone"])

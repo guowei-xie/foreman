@@ -110,6 +110,10 @@ def cmd_setup(a) -> int:
         if len(a.values) != 1:
             raise ValueError("用法：foreman setup repo <仓库绝对路径> [--base 分支] [--test-dir 子目录] [-- 测试命令…]")
         out(setup.add_repo(a.values[0], a.name, a.base, a.after, a.test_dir)["repos"])
+    elif a.step == "table":
+        if len(a.values) != 1:
+            raise ValueError("用法：foreman setup table <多维表格或电子表格链接>")
+        out([{"name": t["name"], "url": t["url"]} for t in setup.add_table(a.values[0])])
     elif a.step == "schedule":
         out(setup.schedule())
     elif a.step == "unschedule":
@@ -158,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("patch", nargs="?", help="要改的部分（JSON），- 表示从标准输入读")
     c.add_argument("--apply", action="store_true")
     c = s.add_parser("setup", help="安装步骤")
-    c.add_argument("step", choices=["status", "consent", "sources", "scopes", "board", "notify", "repo", "schedule", "unschedule"])
+    c.add_argument("step", choices=["status", "consent", "sources", "scopes", "board", "notify", "repo", "table", "schedule", "unschedule"])
     c.add_argument("values", nargs="*")
     c.add_argument("--name", default="")
     c.add_argument("--base", default="")

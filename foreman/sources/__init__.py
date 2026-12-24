@@ -1,11 +1,13 @@
 from .base import Ctx, Source
 from .feishu_agenda import FeishuAgenda
+from .feishu_base import FeishuBase
 from .feishu_chat import FeishuChat
 from .feishu_files import FeishuFiles
 from .feishu_minutes import FeishuMinutes
+from .feishu_sheet import FeishuSheet
 from .local import AgentMemory, AgentSessions, LocalRepos
 
-BUILTIN: list[Source] = [FeishuChat(), FeishuFiles(), FeishuMinutes(), FeishuAgenda(), LocalRepos(), AgentSessions(), AgentMemory()]
+BUILTIN: list[Source] = [FeishuChat(), FeishuFiles(), FeishuMinutes(), FeishuAgenda(), FeishuBase(), FeishuSheet(), LocalRepos(), AgentSessions(), AgentMemory()]
 
 
 def options(cfg: dict, s: Source) -> dict:

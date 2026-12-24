@@ -12,6 +12,8 @@ from . import agents, boards, config, install, lark, notify, osal, rhythm, sourc
 from .boards.feishu import SCOPES as BOARD_SCOPES, provision
 from .core import clock
 from .notify.base import Note
+from .sources import feishu_base, feishu_sheet
+from .sources.tables import TableSource, need
 
 STEPS = {"env": "检查运行环境", "consent": "同意读取范围", "profile": "岗位和职责", "sources": "选择信息源", "lark": "飞书授权",
          "board": "建看板", "notify": "通知机器人", "brief": "简报和节奏", "repos": "代码仓库（可选）", "schedule": "定时运行"}
@@ -88,7 +90,31 @@ def set_sources(names: list[str]) -> dict:
         lack = [d for d in known[n].needs if d not in names]
         if lack:
             raise ValueError(f"「{known[n].title}」要和「{'、'.join(known[d].title for d in lack)}」一起开")
+    for n in names:
+        if isinstance(known[n], TableSource) and not tables(config.load(), n):
+            raise ValueError(f"「{known[n].title}」要先指定读哪张：foreman setup table <表格链接>")
     return config.update({"sources": {n: {"enabled": n in names} for n in known}})
+
+
+def tables(cfg: dict, source: str) -> list[dict]:
+    return (cfg["sources"].get(source) or {}).get("tables") or []
+
+
+def add_table(url: str) -> list[dict]:
+    """登记一张要读的多维表格或电子表格，并打开对应的来源。同一个读取范围重复登记，只更新。返回登记过的全部表格。"""
+    m = re.match(r"https://[\w.-]+\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)/(wiki|base|sheets)/(\w+)", url)
+    if not m:
+        raise ValueError("这不像飞书表格的链接，路径应该是 /base/…（多维表格）、/sheets/…（电子表格）或 /wiki/…（知识库里的表格）")
+    kind = {"base": "bitable", "sheets": "sheet"}.get(m[1]) or need(["wiki", "+node-get", "--node-token", m[2]], "查看链接类型").get("obj_type")
+    mod = {"bitable": feishu_base, "sheet": feishu_sheet}.get(kind)
+    if not mod:
+        raise ValueError(f"这个链接不是多维表格或电子表格（类型是 {kind}）")
+    cfg, name, t = config.load(), mod.__name__.rsplit(".", 1)[-1], mod.resolve(url)
+    if t.get("table_id") and t["table_id"] == cfg["board"].get("table_id"):
+        raise ValueError("这是主动助理自己的看板，它本来就会读，不用再接入")
+    where = lambda x: {k: v for k, v in x.items() if k in ("table_id", "view_id", "token", "sheet_id")}
+    new = config.update({"sources": {name: {"enabled": True, "tables": [*(x for x in tables(cfg, name) if where(x) != where(t)), t]}}})
+    return [x for s in sources.BUILTIN if isinstance(s, TableSource) for x in tables(new, s.name)]
 
 
 def consent() -> None:
