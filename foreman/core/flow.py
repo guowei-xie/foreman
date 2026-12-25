@@ -22,7 +22,7 @@ from ..boards.base import (LANE_AGENT, LANE_DONE, LANE_ME, LANE_SUGGEST, P_ASK, 
                            P_REVISE, PRIORITIES, WORKING)
 from ..prompts import fill
 from ..util import clip, first_line, log
-from . import ledger, perms, product, takeover
+from . import learn, ledger, perms, product, takeover
 from .app import App, Stopped
 
 TAG = {"plan": P_PLAN, "revise": P_REVISE, "exec": P_EXEC}
@@ -273,12 +273,12 @@ def plan_prompt(app: App, card: dict, extra: str = "") -> str:
     return (f"【任务】{card.get('标题')}\n【说明】{card.get('任务说明')}\n【类型】{card.get('类型') or '文档分析'}\n【依据】{card.get('依据')}\n"
             + (f"【补充要求】{extra}\n" if extra else "") + ledger.context(card["id"])
             + "\n这是一个被采纳的工作建议。现在只做规划、不执行：需要时用 lark-cli（--as user，只读）查阅依据里提到的消息、文档、妙记补全背景。"
-            + (f"可以查看的代码仓库（只读）：{repos}。" if repos else "") + fill("plan_format"))
+            + (f"可以查看的代码仓库（只读）：{repos}。" if repos else "") + learn.writing() + fill("plan_format"))
 
 
 def rules(app: App) -> str:
     top = app.cfg["product"]["max_chars"]
-    return fill("product_rules", limit=f"合计不超过 {top} 字，手机上两三屏看完" if top else "尽量短")
+    return fill("product_rules", limit=f"合计不超过 {top} 字，手机上两三屏看完" if top else "尽量短") + learn.writing()
 
 
 def exec_rules(app: App, card: dict, st: dict) -> str:
@@ -372,6 +372,8 @@ def handle(app: App, cid: str) -> None:
             return
         st = app.state(cid)
         try:
+            if learn.mine(cid):
+                return learn.on_arrive(app, card)
             if takeover.blocks(app, card, st):
                 return
             if card.get("进度") in WORKING:            # 拿到了锁说明没有别的进程在跑，却还挂着进行中
@@ -400,6 +402,10 @@ def poll(app: App) -> int:
             except Exception as e:
                 log(f"{c['id']} 归档检查失败：{e}")
         takeover.watch(app, cards)
+        try:
+            learn.watch(app, cards)
+        except Exception as e:                        # 只是记时间，不耽误推进卡片
+            log(f"记录搁置时间失败：{e}")
         seen: set[str] = set()
         while not rhythm.quiet(app.cfg["rhythm"], datetime.now()):      # 做到一半进入免打扰：这张跑完，不再开新的
             todo = [c for c in cards if c.get("状态") == LANE_AGENT and not c["搁置/归档"] and c["id"] not in seen]

@@ -25,6 +25,8 @@
 | 交付通知里放多少 | `notify.product`：速读（默认，结论、要你做的事、关键小表、折叠要点）/ 结论（只发一句，群里有别人时用） |
 | 产物长短 | `product.max_chars`：默认展开的部分最多多少字，默认 800，可设 200~10000，0 = 不限；折叠块里的不算 |
 | 关注什么、少报什么、语气 | `brief.preference`，一段自由文字 |
+| 看、删自动学到的偏好 | 查看 `FM learn`；删一条 `FM learn --drop <编号>`；现在就总结一次、只看不写 `FM learn --preview`（要几分钟）。这些不在配置里，不要写进 `brief.preference` |
+| 要不要自动总结偏好 | `learn`：true（默认）= 每周总结一次，用户在看板上同意才生效；false = 不再总结，已记住的仍然有效 |
 | 哪类事不要再提 | `ignore_rules`，列表 |
 | 哪些群不看 | `chat_blacklist`，群名或群 ID |
 | 岗位和职责 | `profile.role`、`profile.duties` |

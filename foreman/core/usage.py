@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from .. import config, rhythm, sources
 from ..boards.base import LANE_DONE, LANE_SUGGEST
+from . import learn
 from .app import App
 
 
@@ -13,7 +14,7 @@ def overview(app: App, now: datetime | None = None) -> dict:
     now, cfg = now or datetime.now(), app.cfg
     cut, week = f"{now - timedelta(days=30):%Y-%m-%d}", f"{now - timedelta(days=7):%Y-%m-%d}"
     born = lambda c: str(c.get("生成日期") or "")[:10]
-    cards = [c for c in app.board.read() if born(c) >= cut]
+    cards = [c for c in learn.others(app.board.read()) if born(c) >= cut]
     shelved = [c for c in cards if c["搁置/归档"] and c.get("状态") != LANE_DONE]
     waiting = [c for c in cards if not c["搁置/归档"] and c.get("状态") == LANE_SUGGEST]
     title, runs, bad = {s.name: s.title for s in sources.BUILTIN}, 0, Counter()
@@ -28,6 +29,8 @@ def overview(app: App, now: datetime | None = None) -> dict:
         "节奏": rhythm.describe(cfg, now), "岗位": cfg["profile"],
         "简报": {"板块": [config.SECTIONS[s] for s in b["sections"]], "详略": b["detail"], "每份最多新建议": b["max_new"], "偏好": b["preference"]},
         "预出 plan": "开" if cfg["preplan"] else "关",
+        "从选择里学偏好": {"开关": "开" if cfg["learn"] else "关", "上次总结": learn.load()["last"][:16].replace("T", " ") or "还没有",
+                    "已记住": [{k: x[k] for k in ("id", "方面", "偏好", "日期")} for x in learn.load()["items"]]},
         "信息源": {"开着": [title[n] for n in title if n in on], "没开": [title[n] for n in title if n not in on]},
         "指定读取的表格": {title[n]: [t["name"] for t in cfg["sources"][n]["tables"]] for n in title if (cfg["sources"].get(n) or {}).get("tables")},
         "自定义命令": [x["name"] for x in (cfg["sources"].get("commands") or {}).get("items") or []],

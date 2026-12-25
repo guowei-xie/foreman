@@ -144,6 +144,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--material", help="用已有的材料目录重新提炼，不重新采集")
     c.add_argument("--sample", action="store_true", help="用内置样例看排版")
     s.add_parser("review", help="立即做一次调度盘点")
+    c = s.add_parser("learn", help="从你的选择里学到的偏好：不带参数是查看")
+    c.add_argument("--preview", action="store_true", help="现在就总结一次，只看不写")
+    c.add_argument("--drop", metavar="编号", help="删掉一条，如 p1")
     c = s.add_parser("cards", help="列出卡片会话")
     c.add_argument("--all", action="store_true", help="包括已搁置、已归档的")
     c.add_argument("--json", action="store_true")
@@ -214,6 +217,12 @@ def _run(a) -> int:
         return cmd_brief(a)
     elif a.cmd == "review":
         out(ledger.review(_app()))
+    elif a.cmd == "learn":
+        from .core import learn
+        if a.drop:
+            out(f"已删掉：{learn.drop(_app(), a.drop)}")
+        else:
+            out(learn.preview(_app()) if a.preview else learn.load()["items"] or "还没有学到偏好")
     elif a.cmd == "cards":
         rows = takeover.listing(_app(), a.all)
         if a.json:

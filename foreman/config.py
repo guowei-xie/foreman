@@ -24,6 +24,7 @@ DEFAULTS: dict = {
     "repos": [],                                     # {"name","path","base","test":[...]}；为空则只接文档类任务
     "readonly_commands": [],                         # 自己登记的只读命令：{"command": "...", "desc": "..."}
     "preplan": True,                                 # 出建议时就把 plan 备好，拖一次直接执行；False = 拖了再出 plan、审核后执行
+    "learn": True,                                   # 每周总结一次你的选择，发现规律就提议记成偏好；你同意才生效
     "poll_seconds": 120,
     "timeout": 1800,
     "archive_days": 7,
@@ -110,8 +111,9 @@ def validate(cfg: dict) -> None:
         _content(rhythm.content(cfg["brief"], e))
     if not isinstance(cfg["poll_seconds"], int) or not 60 <= cfg["poll_seconds"] <= 86400:
         raise ValueError("poll_seconds 要在 60~86400 秒之间")
-    if not isinstance(cfg["preplan"], bool):
-        raise ValueError("preplan 只能是 true 或 false")
+    for k in ("preplan", "learn"):
+        if not isinstance(cfg[k], bool):
+            raise ValueError(f"{k} 只能是 true 或 false")
     if cfg["notify"].get("product") not in PRODUCT_NOTES:
         raise ValueError(f"notify.product 只能是 {PRODUCT_NOTES}")
     n = cfg["product"].get("max_chars")

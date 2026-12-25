@@ -15,6 +15,7 @@ from ..agents.base import Caps
 from ..boards.base import LANE_DONE, LANE_SUGGEST
 from ..prompts import fill
 from ..util import first_line, log
+from . import learn
 from .app import App
 
 MAX_FACTS, CONTEXT_CHARS = 12, 3000
@@ -130,14 +131,14 @@ def _num(v) -> int | None:
 
 def review(app: App) -> dict:
     """返回给简报用的结果：merged / gone / order / hints / overview。"""
-    cards, before = app.board.read(), load()
+    cards, before = learn.others(app.board.read()), load()
     _sync(before, cards)
     res = _ask(app, cards, app.states(), before)      # 要几分钟，在锁外做；这份台账只给模型看，不写回
     today = f"{datetime.now():%Y-%m-%d}"
     lock = app.poll_lock(wait=2400)                   # 和轮询器串行：看板始终只有一个后台写入者
     try:
         # 拿到锁后全部重读：期间可能拖过卡片，轮询器也可能交付了卡片、往台账里写了结论
-        fresh = {c["id"]: c for c in app.board.read()}
+        fresh = {c["id"]: c for c in learn.others(app.board.read())}
         states, d = app.states(), load()
         _sync(d, list(fresh.values()))
         _judge(d, res, set(fresh), today)

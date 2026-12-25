@@ -45,6 +45,8 @@ def build(app: App, data: dict) -> Note:
         if rows:
             ready = k == "new" and any(x.get("plan") for x in data["new"])
             secs.append((HEADS[k].format(n=len(rows)) + ("；带 📋 的 plan 已备好，拖了直接执行" if ready else ""), rows))
+    if data.get("learn"):
+        secs.append(("💡 看出了你的一些习惯，要不要记住（在「建议」泳道，你同意才生效）", [row(data["learn"])]))
     warn = [f"{t}今天没取到，下次会补上" for t in data.get("missing") or []] + list(data.get("warnings") or [])
     if warn:
         secs.append(("⚠️ 这份简报不完整", warn))

@@ -18,7 +18,7 @@ from ..prompts import fill
 from ..sources.base import Ctx
 from ..sources.feishu_chat import FeishuChat, sent_at
 from ..util import clip, log, redact, write
-from . import brief, clock, flow, ledger, recap
+from . import brief, clock, flow, learn, ledger, recap
 from .app import App
 
 KEEP_DAYS, REMIND_DAYS, OPEN_DAYS = 30, 30, 3
@@ -86,7 +86,8 @@ def distill(app: App, day: Path, start: datetime, now: datetime, got: list[str],
                   missing=("今天没取到的来源：" + "、".join(title[n].title for n in failed) + "。涉及它们的判断要更保守。\n") if failed else "",
                   code_can="、在登记的代码仓库新分支里改代码并本地提交" if cfg["repos"] else "（没有登记代码仓库，不要提需要改代码的建议）",
                   types="|".join(TYPES) if cfg["repos"] else TYPES[0],
-                  ignore="\n".join(f"- {r}" for r in cfg["ignore_rules"]) or "- （无）", preference=cfg["brief"]["preference"].strip() or "（无）")
+                  ignore="\n".join(f"- {r}" for r in cfg["ignore_rules"]) or "- （无）", preference=cfg["brief"]["preference"].strip() or "（无）",
+                  learned=learn.rules("提建议") or "（无）")
     res = json.loads(app.ask(prompt, Caps(), day, "json")["result"])
     write(day / "提炼结果.json", json.dumps(res, ensure_ascii=False, indent=1))
     return res
@@ -258,7 +259,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         config.write_json(day / "来源.json", {"got": g["got"], "failed": g["failed"], "start": g["start"].isoformat(), "end": now.isoformat()})
     names = {s.name: s.title for s in sources.BUILTIN}
     log(f"采集完成（{'预览，' if dry else ''}{day.name}）：" + "，".join(f"{names[k]} {v}" for k, v in g["got"].items()))
-    cards = app.board.read()
+    cards = learn.others(app.board.read())
     res = distill(app, day, g["start"], now, list(g["got"]), list(g["failed"]), cards)
     show_self = "self" in app.cfg["brief"]["sections"]
     if not dry and show_self:                         # 上一份没展示的，这里一起核实后展示
@@ -286,6 +287,10 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
             warnings.append("调度盘点失败：" + clip(str(e), 80))
         preplan(app, data["new"])                     # 在合并重复之后：并掉的不白出
         hand_over(app, data, kept)
+        try:
+            data["learn"] = learn.weekly(app, now)
+        except Exception as e:                        # 总结不出来不影响简报，下一份再试
+            log(f"偏好总结失败：{type(e).__name__} {e}")
     data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, notice=notice,
                 self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept + again])
     note = brief.build(app, data)
@@ -294,7 +299,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
     if dry:
         return note
     config.write_json(app.home / "state" / "last_brief.json", data)
-    if (entry or {}).get("empty") == "skip" and not data["missing"] and not notice and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
+    if (entry or {}).get("empty") == "skip" and not data["missing"] and not notice and not data.get("learn") and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
         log(f"「{entry['name']}」没有内容，按设置不发")
     elif app.notifier.send(note, now=now_):           # 真的发出去了才算提醒过
         if notice:
