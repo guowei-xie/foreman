@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--sample", action="store_true", help="用内置样例看排版")
     s.add_parser("review", help="立即做一次调度盘点")
     c = s.add_parser("cards", help="列出卡片会话")
-    c.add_argument("--all", action="store_true", help="包括已收起的")
+    c.add_argument("--all", action="store_true", help="包括已搁置、已归档的")
     c.add_argument("--json", action="store_true")
     c = s.add_parser("take", help="人工接管一张卡")
     c.add_argument("card")

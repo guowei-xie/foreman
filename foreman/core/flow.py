@@ -31,7 +31,7 @@ HOW_READY = "➡️ 满意：直接拖到「交给 agent」，马上开始执行
 HOW_ASK = "➡️ 回答：写「我的反馈」再拖到「交给 agent」；按它的推荐继续：直接拖到「交给 agent」。"
 HOW_ERR = "➡️ 重试：直接拖回「交给 agent」；要补充说明：写「我的反馈」再拖。"
 HOW_UNSENT = "➡️ 直接拖回「交给 agent」：只会重新发送，不会开始执行，也不会重跑。"
-HOW_DONE = "➡️ 要返工：写「我的反馈」再拖到「交给 agent」；收起不看：勾「收起」（在完成泳道 = 归档）。"
+HOW_DONE = "➡️ 要返工：写「我的反馈」再拖到「交给 agent」；不想再看：勾「搁置/归档」（在完成泳道 = 归档）。"
 N_PLAN = "满意：直接拖到「交给 agent」｜要改：先写「我的反馈」再拖"
 N_ASK = "回答：写「我的反馈」再拖到「交给 agent」｜按推荐继续：直接拖｜选项详情在卡片「最新进展」"
 N_ERR = "重试：拖回「交给 agent」｜要补充说明：先写「我的反馈」再拖"
@@ -176,7 +176,7 @@ def preplan(app: App, cid: str) -> dict | None:
     try:
         find = lambda: next((c for c in app.board.read() if c["id"] == cid), None)
         card, st = find(), app.state(cid)
-        if not card or card["收起"] or card.get("状态") != LANE_SUGGEST or st.get("session"):
+        if not card or card["搁置/归档"] or card.get("状态") != LANE_SUGGEST or st.get("session"):
             return None
         try:
             app.board.update(cid, {"最新进展": "⏳ 正在出 plan。现在就拖到「交给 agent」的话，出完会先给你审核，不会直接执行。"})
@@ -295,13 +295,13 @@ def on_error(app: App, card: dict, st: dict, err: Exception) -> None:
 def housekeep(app: App, card: dict) -> None:
     """「完成」泳道的计时与自动归档（不调模型）。"""
     done_at = card.get("完成时间")
-    if card["收起"]:
+    if card["搁置/归档"]:
         return
     if card.get("状态") == LANE_DONE:
         if not done_at:
             app.board.update(card["id"], {"完成时间": f"{datetime.now():%Y-%m-%d %H:%M}"})
         elif (datetime.now().astimezone() - datetime.fromisoformat(str(done_at)).astimezone()).days >= app.cfg["archive_days"]:
-            app.board.update(card["id"], {"收起": True})
+            app.board.update(card["id"], {"搁置/归档": True})
             log(f"{card['id']} 完成满 {app.cfg['archive_days']} 天，已自动归档")
     elif done_at:
         app.board.update(card["id"], {"完成时间": None})
@@ -315,7 +315,7 @@ def handle(app: App, cid: str) -> None:
     st = {}
     try:
         card = next((c for c in app.board.read() if c["id"] == cid), None)
-        if not card or card["收起"] or card.get("状态") != LANE_AGENT:
+        if not card or card["搁置/归档"] or card.get("状态") != LANE_AGENT:
             return
         st = app.state(cid)
         try:
@@ -349,7 +349,7 @@ def poll(app: App) -> int:
         takeover.watch(app, cards)
         seen: set[str] = set()
         while not rhythm.quiet(app.cfg["rhythm"], datetime.now()):      # 做到一半进入免打扰：这张跑完，不再开新的
-            todo = [c for c in cards if c.get("状态") == LANE_AGENT and not c["收起"] and c["id"] not in seen]
+            todo = [c for c in cards if c.get("状态") == LANE_AGENT and not c["搁置/归档"] and c["id"] not in seen]
             if not todo:
                 return len(seen)
             todo.sort(key=lambda c: PRIORITIES.index(c["优先级"]) if c.get("优先级") in PRIORITIES else len(PRIORITIES))

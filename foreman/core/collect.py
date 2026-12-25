@@ -75,7 +75,7 @@ def _pass(app, todo, now, day, since, last, default, got, failed, shared, starts
 def distill(app: App, day: Path, start: datetime, now: datetime, got: list[str], failed: list[str], cards: list[dict]) -> dict:
     config.write_json(day / "看板现有卡片.json", [
         {"id": c["id"], "标题": c["标题"], "任务说明": (c.get("任务说明") or "")[:300], "状态": c.get("状态"), "进度": c.get("进度"),
-         "搁置": c["收起"] and c.get("状态") != LANE_DONE, "归档": c["收起"] and c.get("状态") == LANE_DONE,
+         "搁置": c["搁置/归档"] and c.get("状态") != LANE_DONE, "归档": c["搁置/归档"] and c.get("状态") == LANE_DONE,
          "依据": (c.get("依据") or "")[:300]} for c in cards])
     config.write_json(day / "已提醒过.json", [{"事项": v["事项"], "提醒日期": v["date"]} for v in config.read_json(_reminded(app), {}).values()])
     title = {s.name: s for s in sources.BUILTIN}
@@ -157,7 +157,7 @@ def hand_over(app: App, data: dict, held_self: list[dict]) -> None:
     mine = set(app.cfg["brief"]["sections"])
     others = {s for b in app.cfg["rhythm"]["briefs"] if b.get("kind") != "recap" for s in rhythm.content(app.base_brief, b)["sections"]} - mine - {"overview"}
     old = config.read_json(_carry(app), {})
-    open_ = {c["id"] for c in app.board.read() if not c["收起"] and c.get("状态") == LANE_SUGGEST} if any(k in old and k in mine for k in ("new", "revive")) else set()
+    open_ = {c["id"] for c in app.board.read() if not c["搁置/归档"] and c.get("状态") == LANE_SUGGEST} if any(k in old and k in mine for k in ("new", "revive")) else set()
     for k in mine & set(old) - {"self"}:
         have = {x.get("id") for x in data.get(k) or []}
         data[k] = [x for x in old[k] if x.get("id") not in have and (k not in ("new", "revive") or x["id"] in open_)] + (data.get(k) or [])
@@ -180,18 +180,18 @@ def apply(app: App, res: dict, cards: list[dict], now: datetime) -> dict:
         out["new"] = [{"标题": x["标题"], "id": i, "优先级": x["优先级"], "说明": x.get("下一步"), "详述": x.get("定级理由")} for x, i in zip(new, ids)]
     for u in res.get("updates") or []:
         c = by.get(u.get("id"))
-        if c and not c["收起"] and u.get("进展"):
+        if c and not c["搁置/归档"] and u.get("进展"):
             app.board.update(c["id"], {"依据": redact(f"{now:%m-%d} 新进展：{u['进展']}\n\n{c.get('依据') or ''}")})
             out["updates"].append({"标题": c["标题"], "id": c["id"], "说明": u.get("简述") or u["进展"], "详述": u["进展"]})
     for r in res.get("revive") or []:
         c = by.get(r.get("id"))
-        if c and c["收起"] and c.get("状态") != LANE_DONE and r.get("原因"):      # 只认搁置的卡片
-            app.board.update(c["id"], {"收起": False, "状态": LANE_SUGGEST, "进度": None, "下一步": redact(f"搁置的事有新变化：{r['原因']}")[:60],
+        if c and c["搁置/归档"] and c.get("状态") != LANE_DONE and r.get("原因"):      # 只认搁置的卡片
+            app.board.update(c["id"], {"搁置/归档": False, "状态": LANE_SUGGEST, "进度": None, "下一步": redact(f"搁置的事有新变化：{r['原因']}")[:60],
                                        "依据": redact(f"{now:%m-%d} 自动取消搁置：{r['原因']}\n\n{c.get('依据') or ''}")})
             out["revive"].append({"标题": c["标题"], "id": c["id"], "说明": r.get("简述") or r["原因"], "详述": r["原因"]})
     for r in res.get("done") or []:
         c = by.get(r.get("id"))
-        if c and not c["收起"] and c.get("状态") == LANE_SUGGEST and r.get("证据"):   # 只动还在「建议」泳道的卡
+        if c and not c["搁置/归档"] and c.get("状态") == LANE_SUGGEST and r.get("证据"):   # 只动还在「建议」泳道的卡
             app.board.update(c["id"], {"状态": LANE_DONE, "进度": None, "下一步": f"你已自己做完，{app.cfg['archive_days']} 天后自动归档",
                                        "最新进展": redact(f"✅ 你已自行完成（{now:%m-%d} 采集时发现）：{r['证据']}\n\n判断错了的话，把卡片拖回「建议」即可。")})
             out["done"].append({"标题": c["标题"], "id": c["id"], "说明": r.get("简述") or r["证据"], "详述": r["证据"]})

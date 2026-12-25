@@ -1,6 +1,6 @@
 """全局台账与调度盘点：找重复、理依赖、共享背景。状态全部在 state/global.json，不靠常驻会话记忆。
 
-  review()   全量盘点，跑一次只读会话。「建议」泳道自动合并重复、写顺序；所有未收起的卡写「关联」。
+  review()   全量盘点，跑一次只读会话。「建议」泳道自动合并重复、写顺序；所有未搁置/归档的卡写「关联」。
   note()     卡片交付时记下结论和可复用事实（不调模型）。
   context()  出 plan 时取上游 / 相关 / 同项目卡片的结论和事实。
 """
@@ -23,6 +23,9 @@ MAX_FACTS, CONTEXT_CHARS = 12, 3000
 def load() -> dict:
     d = config.read_json(config.home() / "state" / "global.json", {})
     d.setdefault("cards", {})
+    for e in d["cards"].values():                     # 0.6 及更早叫「收起」
+        if "收起" in e:
+            e.setdefault("搁置/归档", e.pop("收起"))
     return d
 
 
@@ -36,7 +39,7 @@ def _entry(d: dict, cid: str) -> dict:
 
 def _sync(d: dict, cards: list[dict]) -> None:
     for c in cards:
-        _entry(d, c["id"]).update(标题=c.get("标题") or "", 泳道=c.get("状态"), 收起=c.get("收起") is True)
+        _entry(d, c["id"]).update({"标题": c.get("标题") or "", "泳道": c.get("状态"), "搁置/归档": c.get("搁置/归档") is True})
 
 
 def note(app: App, card: dict, summary: str, facts: list[str]) -> None:
@@ -84,7 +87,7 @@ def touched(st: dict | None) -> bool:
 def _ask(app: App, cards: list[dict], states: dict, d: dict) -> dict:
     w = app.home / "state" / "review"
     config.write_json(w / "看板卡片.json", [
-        {"id": c["id"], "标题": c["标题"], "泳道": c.get("状态"), "进度": c.get("进度"), "收起": c["收起"], "优先级": c.get("优先级"),
+        {"id": c["id"], "标题": c["标题"], "泳道": c.get("状态"), "进度": c.get("进度"), "搁置/归档": c["搁置/归档"], "优先级": c.get("优先级"),
          "生成日期": c.get("生成日期"), "已被agent碰过": touched(states.get(c["id"])),
          "任务说明": (c.get("任务说明") or "")[:400], "依据": (c.get("依据") or "")[:600], "最新进展": (c.get("最新进展") or "")[:800]} for c in cards])
     config.write_json(w / "全局台账.json", d["cards"])
@@ -92,9 +95,9 @@ def _ask(app: App, cards: list[dict], states: dict, d: dict) -> dict:
 
 
 def rel_text(e: dict, d: dict) -> str:
-    """卡片上的「关联」：已收起的不列，已完成的上游算依赖已满足。"""
+    """卡片上的「关联」：已搁置/归档的不列，已完成的上游算依赖已满足。"""
     get = lambda k: d["cards"].get(k) or {}
-    live = lambda ks: [k for k in ks or [] if not get(k).get("收起")]
+    live = lambda ks: [k for k in ks or [] if not get(k).get("搁置/归档")]
     t = lambda ks: "、".join(f"「{get(k).get('标题', k)}」" for k in ks)
     rows = [("⏳ 依赖：", [k for k in live(e.get("依赖")) if get(k).get("泳道") != LANE_DONE]),
             ("➡️ 供输入给：", live(e.get("下游"))), ("⚠️ 疑似重复：", live(e.get("重复")))]
@@ -138,7 +141,7 @@ def review(app: App) -> dict:
         states, d = app.states(), load()
         _sync(d, list(fresh.values()))
         _judge(d, res, set(fresh), today)
-        in_lane = lambda i: i in fresh and fresh[i].get("状态") == LANE_SUGGEST and not fresh[i]["收起"]
+        in_lane = lambda i: i in fresh and fresh[i].get("状态") == LANE_SUGGEST and not fresh[i]["搁置/归档"]
         ok = lambda i: in_lane(i) and not touched(states.get(i))
 
         merged, gone = [], set()
@@ -151,11 +154,11 @@ def review(app: App) -> dict:
             add = "\n\n".join(f"—— 合并自「{fresh[x]['标题']}」（{today} 调度盘点）——\n{fresh[x].get('任务说明') or ''}\n{fresh[x].get('依据') or ''}" for x in extra)
             app.board.update(keep, {"依据": ((kc.get("依据") or "") + "\n\n" + add)[:20000]})
             for x in extra:
-                app.board.update(x, {"收起": True, "顺序": None, "下一步": f"已并入「{kc['标题'][:30]}」",
+                app.board.update(x, {"搁置/归档": True, "顺序": None, "下一步": f"已并入「{kc['标题'][:30]}」",
                                      "最新进展": f"🔗 {today} 调度盘点判断和「{kc['标题']}」是同一件事，已并入那张卡（依据已合并过去）。"
-                                               f"理由：{m.get('理由', '')}\n判断错了的话，取消勾选「收起」即可恢复。"})
+                                               f"理由：{m.get('理由', '')}\n判断错了的话，取消勾选「搁置/归档」即可恢复。"})
                 gone.add(x)
-                d["cards"][x]["收起"] = True
+                d["cards"][x]["搁置/归档"] = True
             merged.append((keep, kc["标题"], [fresh[x]["标题"] for x in extra], m.get("理由", "")))
 
         order = [r for r in dict.fromkeys(res.get("order") or []) if in_lane(r) and r not in gone]
@@ -169,12 +172,12 @@ def review(app: App) -> dict:
 
         hints, prev = [], {tuple(h) for h in (d.get("盘点") or {}).get("提醒", [])}
         for cid, c in fresh.items():
-            if c["收起"] or cid in gone:
+            if c["搁置/归档"] or cid in gone:
                 continue
             e = d["cards"].get(cid, {})
             if (txt := rel_text(e, d)) != (c.get("关联") or "").strip():
                 app.board.update(cid, {"关联": txt or None})
-            dup = sorted(k for k in e.get("重复") or [] if not (d["cards"].get(k) or {}).get("收起"))
+            dup = sorted(k for k in e.get("重复") or [] if not (d["cards"].get(k) or {}).get("搁置/归档"))
             if dup and c.get("状态") != LANE_SUGGEST:      # 其他泳道只提醒，且同一组只提醒一次
                 hints.append((cid, c["标题"], "疑似重复：" + "、".join(f"「{(d['cards'].get(k) or {}).get('标题', k)}」" for k in dup), dup))
         d["盘点"] = {"时间": f"{datetime.now():%Y-%m-%d %H:%M}", "概览": res.get("overview", ""),
@@ -192,16 +195,16 @@ def review(app: App) -> dict:
 def render(app: App, d: dict) -> None:
     """给人看的台账页（全局台账.html）。"""
     esc, groups = html.escape, {}
-    for k, e in sorted(d["cards"].items(), key=lambda kv: (kv[1].get("收起", False), kv[1].get("泳道") or "")):
+    for k, e in sorted(d["cards"].items(), key=lambda kv: (kv[1].get("搁置/归档", False), kv[1].get("泳道") or "")):
         groups.setdefault(e.get("项目") or "未归类", []).append((k, e))
     sec = []
-    for proj, items in sorted(groups.items(), key=lambda kv: -sum(not e.get("收起") for _, e in kv[1])):
+    for proj, items in sorted(groups.items(), key=lambda kv: -sum(not e.get("搁置/归档") for _, e in kv[1])):
         sec.append(f"<h2>{esc(proj)}</h2>")
         for k, e in items:
             rel = esc(rel_text(e, d)).replace("\n", "<br>")
             facts = "".join(f"<li>{esc(f['内容'])} <span class=m>{esc(f.get('日期', ''))}</span></li>" for f in e.get("事实", []))
-            sec.append(f"<div class='c{' off' if e.get('收起') else ''}'><a href='{esc(app.board.url(k))}'>{esc(e.get('标题', k))}</a> "
-                       f"<span class=tag>{esc(e.get('泳道') or '')}{'·已收起' if e.get('收起') else ''}</span>"
+            sec.append(f"<div class='c{' off' if e.get('搁置/归档') else ''}'><a href='{esc(app.board.url(k))}'>{esc(e.get('标题', k))}</a> "
+                       f"<span class=tag>{esc(e.get('泳道') or '')}{('·已归档' if e.get('泳道') == LANE_DONE else '·已搁置') if e.get('搁置/归档') else ''}</span>"
                        + (f"<div>{esc(e['目标'])}</div>" if e.get("目标") else "") + (f"<div class=r>{rel}</div>" if rel else "")
                        + (f"<div><b>结论</b>：{esc(e['结论'])}</div>" if e.get("结论") else "") + (f"<ul>{facts}</ul>" if facts else "") + "</div>")
     p = d.get("盘点") or {}

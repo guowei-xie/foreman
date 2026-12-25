@@ -14,8 +14,8 @@ def overview(app: App, now: datetime | None = None) -> dict:
     cut, week = f"{now - timedelta(days=30):%Y-%m-%d}", f"{now - timedelta(days=7):%Y-%m-%d}"
     born = lambda c: str(c.get("生成日期") or "")[:10]
     cards = [c for c in app.board.read() if born(c) >= cut]
-    shelved = [c for c in cards if c["收起"] and c.get("状态") != LANE_DONE]
-    waiting = [c for c in cards if not c["收起"] and c.get("状态") == LANE_SUGGEST]
+    shelved = [c for c in cards if c["搁置/归档"] and c.get("状态") != LANE_DONE]
+    waiting = [c for c in cards if not c["搁置/归档"] and c.get("状态") == LANE_SUGGEST]
     title, runs, bad = {s.name: s.title for s in sources.BUILTIN}, 0, Counter()
     for f in (app.home / "data").glob("????-??-??*/来源.json"):
         if f.parent.name[:10] >= week and "_预览" not in f.parent.name:

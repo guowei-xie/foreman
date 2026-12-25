@@ -27,7 +27,7 @@ def once(app: App, entry: dict, *, dry: bool = False, now_: bool = False) -> Not
     cards = app.board.read()
     config.write_json(day / "看板卡片.json", [
         {"id": x["id"], "标题": x["标题"], "状态": x.get("状态"), "进度": x.get("进度"), "生成日期": x.get("生成日期"), "完成时间": x.get("完成时间"),
-         "搁置": x["收起"] and x.get("状态") != LANE_DONE, "最新进展": (x.get("最新进展") or "")[:300]} for x in cards])
+         "搁置": x["搁置/归档"] and x.get("状态") != LANE_DONE, "最新进展": (x.get("最新进展") or "")[:300]} for x in cards])
     p = app.cfg["profile"]
     prompt = fill("recap", days=days, start=cut, end=f"{now:%Y-%m-%d %H:%M}", profile="；".join(x for x in (p["role"], p["duties"]) if x) or "（没有填写）",
                   ignore="\n".join(f"- {r}" for r in app.cfg["ignore_rules"]) or "- （无）", preference=c["preference"].strip() or "（无）")

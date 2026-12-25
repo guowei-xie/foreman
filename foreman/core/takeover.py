@@ -92,7 +92,7 @@ def watch(app: App, cards: list[dict]) -> None:
     opened = app.agent.occupied()
     for c in cards:
         st = states.get(c["id"]) or {}
-        if c["收起"] or not st.get("session"):
+        if c["搁置/归档"] or not st.get("session"):
             continue
         t, where = st.get("takeover"), opened.get(st["session"])
         if not ((not t and where and c.get("状态") == LANE_ME) or t):
@@ -130,7 +130,7 @@ def listing(app: App, everything: bool = False) -> list[dict]:
     states, opened, out = app.states(), app.agent.occupied(), []
     for c in app.board.read():
         st = states.get(c["id"]) or {}
-        if not st.get("session") or (c["收起"] and not everything):
+        if not st.get("session") or (c["搁置/归档"] and not everything):
             continue
         f, d = app._sf(c["id"]), app.work(c["id"], st)
         plans = sorted(d.glob("plan_v*.md"), key=lambda p: int("".join(filter(str.isdigit, p.stem)) or 0))

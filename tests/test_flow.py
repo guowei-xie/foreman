@@ -112,7 +112,7 @@ def test_code_card_needs_registered_repo(app, card):
 def test_archive_after_days(app):
     app.board.cards = {"r1": {"标题": "旧", "状态": "完成", "完成时间": "2020-01-01 00:00"}, "r2": {"标题": "新", "状态": "完成"}}
     flow.poll(app)
-    assert app.board.cards["r1"]["收起"] is True and app.board.cards["r2"]["完成时间"]
+    assert app.board.cards["r1"]["搁置/归档"] is True and app.board.cards["r2"]["完成时间"]
 
 
 def test_review_keeps_delivery_written_meanwhile(app, monkeypatch):
@@ -130,5 +130,5 @@ def test_review_keeps_delivery_written_meanwhile(app, monkeypatch):
     e = ledger.load()["cards"]
     assert e["r1"]["结论"] == "新结论" and [f["内容"] for f in e["r1"]["事实"]] == ["新事实"]
     assert e["r1"]["项目"] == "P" and e["r1"]["下游"] == ["r2"] and e["r2"]["事实"][0]["内容"] == "乙的事实"
-    assert r["merged"] == [] and not app.board.cards["r3"].get("收起")
+    assert r["merged"] == [] and not app.board.cards["r3"].get("搁置/归档")
     assert "上游" in ledger.context("r2") and "新事实" in ledger.context("r2")

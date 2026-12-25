@@ -9,6 +9,7 @@ from ..util import text_of
 from .base import FIELDS, LANES, PRIORITIES, TYPES, Board
 from . import base as b
 
+OLD_SHELVE = "收起"                # 「搁置/归档」在 0.6 及更早的名字
 SELECTS = ("状态", "进度", "优先级", "类型")
 READ = [f for f in FIELDS if f != "文件"]
 
@@ -25,6 +26,8 @@ def _text(name: str, desc: str) -> dict:
     return {"name": name, "type": "text", "description": desc}
 
 
+SHELVE = {"name": "搁置/归档", "type": "checkbox",
+          "description": "不想再看到这张卡就勾上。在「完成」勾 = 归档；在其他泳道勾 = 搁置，有人追问会自动放回"}
 SCHEMA = [
     _text("标题", "要做什么：给/帮 某人 + 动词 + 产出（≤20 字）"),
     {"name": "状态", "type": "select", "multiple": False, "default_value": [LANES[0]],
@@ -41,7 +44,7 @@ SCHEMA = [
     {"name": "文件", "type": "attachment", "description": "各版 plan 与产物"},
     _text("关联", "调度盘点自动写：依赖哪张卡、给哪张卡供输入、疑似重复"),
     {"name": "顺序", "type": "number", "description": "调度盘点给「建议」泳道排的先后，1 最先；看板按它排序"},
-    {"name": "收起", "type": "checkbox", "description": "不想再看到这张卡就勾上。在「完成」勾 = 归档；在其他泳道勾 = 搁置，有人追问会自动放回"},
+    SHELVE,
     {"name": "生成日期", "type": "datetime", "style": {"format": "yyyy/MM/dd"}},
     {"name": "完成时间", "type": "datetime", "style": {"format": "yyyy/MM/dd"}, "description": "自动填，用于满 7 天后归档"},
 ]
@@ -70,6 +73,10 @@ class FeishuBoard(Board):
             for f in READ:
                 args += ["--field-id", f]
             d = need(lark.call(args), "读看板")
+            if SHELVE["name"] not in d["fields"]:      # 少了列飞书不报错；不拦住的话，搁置过的卡会全部冒出来
+                if not self.upgrade():
+                    raise RuntimeError(f"看板里没有「{SHELVE['name']}」这一列，可能被改名或删掉了，请改回来")
+                return self.read()
             for cid, row in zip(d["record_id_list"], d["data"]):   # 返回的是列矩阵
                 c = dict(zip(d["fields"], row), id=cid)
                 for k in SELECTS:
@@ -77,7 +84,7 @@ class FeishuBoard(Board):
                     c[k] = (v[0] if v else None) if isinstance(v, list) else v
                 for k in ("标题", "任务说明", "下一步", "最新进展", "我的反馈", "依据", "关联"):
                     c[k] = text_of(c.get(k))
-                c["收起"] = c.get("收起") is True
+                c["搁置/归档"] = c.get("搁置/归档") is True
                 cards.append(c)
             offset += len(d["record_id_list"])
             if not d.get("has_more") or not d["record_id_list"]:
@@ -105,6 +112,26 @@ class FeishuBoard(Board):
     def url(self, cid: str | None = None) -> str:
         return self.cfg["url"] + (f"&record={cid}" if cid else "")
 
+    def upgrade(self) -> bool:
+        """老看板的「收起」改名成「搁置/归档」，并放到看板卡片的标题下面。改名放最后：中途失败，下次会从头再来。"""
+        d = need(lark.call(["base", "+field-list", *self.at, "--format", "json"]), "读字段")
+        ids = {f["name"]: f["id"] for f in d.get("fields") or d.get("items") or []}
+        if SHELVE["name"] in ids:                      # 另一个后台进程刚改完
+            return True
+        if OLD_SHELVE not in ids:
+            return False
+        views = need(lark.call(["base", "+view-list", *self.at, "--format", "json"]), "读视图").get("views", [])
+        for v in views:
+            if v["name"] == VIEWS[0][0] and v["type"] == "kanban":
+                at = [*self.at, "--view-id", v["id"]]
+                show = need(lark.call(["base", "+view-get-visible-fields", *at, "--format", "json"]), "读卡片显示项")["visible_fields"]
+                if OLD_SHELVE not in show:
+                    body = {"visible_fields": [*show[:1], OLD_SHELVE, *show[1:]]}
+                    need(lark.call(["base", "+view-set-visible-fields", *at, "--json", json.dumps(body, ensure_ascii=False)]), "设置卡片显示项")
+        need(lark.call(["base", "+field-update", *self.at, "--field-id", ids[OLD_SHELVE], "--yes",
+                        "--json", json.dumps(SHELVE, ensure_ascii=False)]), f"把「{OLD_SHELVE}」改名")
+        return True
+
     def ensure_options(self) -> list[str]:
         """老看板缺「人工接管中」等选项时补上；已有选项原样保留。"""
         d = need(lark.call(["base", "+field-list", *self.at, "--format", "json"]), "读字段")
@@ -120,13 +147,13 @@ class FeishuBoard(Board):
         return [o["name"] for o in add]
 
 
-ACTIVE = {"logic": "and", "conditions": [["收起", "==", False]]}
+ACTIVE = {"logic": "and", "conditions": [["搁置/归档", "==", False]]}
 VIEWS = [
     ("看板", "kanban", {"group": {"group_config": [{"field": "状态", "desc": False}]},
                       "sort": {"sort_config": [{"field": "顺序", "desc": False}]}, "filter": ACTIVE,
-                      "visible-fields": {"visible_fields": ["标题", "进度", "优先级", "下一步", "关联", "顺序"]}}),
-    ("已搁置", "grid", {"filter": {"logic": "and", "conditions": [["收起", "==", True], ["状态", "disjoint", ["完成"]]]}}),
-    ("已归档", "grid", {"filter": {"logic": "and", "conditions": [["收起", "==", True], ["状态", "intersects", ["完成"]]]}}),
+                      "visible-fields": {"visible_fields": ["标题", "搁置/归档", "进度", "优先级", "下一步", "关联", "顺序"]}}),
+    ("已搁置", "grid", {"filter": {"logic": "and", "conditions": [["搁置/归档", "==", True], ["状态", "disjoint", ["完成"]]]}}),
+    ("已归档", "grid", {"filter": {"logic": "and", "conditions": [["搁置/归档", "==", True], ["状态", "intersects", ["完成"]]]}}),
 ]
 
 
@@ -161,6 +188,8 @@ def provision(name: str, saved: dict, save) -> dict:
         if not cfg["table_id"]:
             raise RuntimeError(f"建表后没拿到 ID：{str(d)[:200]}")
         save(cfg)
+    else:
+        FeishuBoard({"board": cfg}).upgrade()         # 下面的视图筛选用的是新名字
     at += ["--table-id", cfg["table_id"]]
     have = {v["name"]: v["id"] for v in need(lark.call(["base", "+view-list", *at, "--format", "json"]), "读视图").get("views", [])}
     for vname, typ, conf in VIEWS:

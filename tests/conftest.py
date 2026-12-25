@@ -28,7 +28,7 @@ class FakeBoard(Board):
         self.cards, self.uploads, self.fail_upload, self.fail_when = {}, [], False, None
 
     def read(self):
-        return [{**dict.fromkeys(FIELDS), "标题": "", "收起": False, **c, "id": k} for k, c in self.cards.items()]
+        return [{**dict.fromkeys(FIELDS), "标题": "", "搁置/归档": False, **c, "id": k} for k, c in self.cards.items()]
 
     def create(self, rows):
         ids = [f"n{len(self.cards) + i}" for i in range(len(rows))]

@@ -250,7 +250,7 @@ def test_upgrade_replaces_old_registration_only_if_running(monkeypatch, tmp_path
 
 def test_overview_reports_usage(app):
     d = f"{datetime.now():%Y-%m-%d %H:%M}"
-    app.board.cards = {"a": {"标题": "审批提醒", "收起": True, "状态": "建议", "生成日期": d}, "b": {"标题": "写清单", "收起": False, "状态": "完成", "生成日期": d}}
+    app.board.cards = {"a": {"标题": "审批提醒", "搁置/归档": True, "状态": "建议", "生成日期": d}, "b": {"标题": "写清单", "搁置/归档": False, "状态": "完成", "生成日期": d}}
     o = usage.overview(app)
     assert o["近 30 天的建议"]["搁置"] == ["审批提醒"] and o["近 30 天的建议"]["交给过 agent 或已完成"] == 1 and o["节奏"][0].startswith("简报「每日简报」")
 
