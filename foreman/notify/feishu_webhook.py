@@ -43,7 +43,7 @@ class FeishuWebhook(Notifier):
                         "columns": [{"name": f"c{i}", "display_name": h, "data_type": "text"} for i, h in enumerate(head)],
                         "rows": [{f"c{i}": c for i, c in enumerate(r)} for r in rows]})
         if n.fold:
-            els.append({"tag": "collapsible_panel", "expanded": False, "header": {"title": {"tag": "plain_text", "content": "其余要点（点开看）"}},
+            els.append({"tag": "collapsible_panel", "expanded": False, "header": {"title": {"tag": "plain_text", "content": "其余要点（展开）"}},
                         "elements": [_md(tidy(n.fold))]})
         if n.how:
             els.append(_md(f"<font color='grey'>{n.how}</font>", text_size="notation"))
