@@ -203,7 +203,7 @@ def finish_exec(app: App, card: dict, st: dict, result: str) -> None:
     page = host(app, card, st, main)
     formal = next((u for u in links if any(t in u for t in st.get("docs", []))), "")     # 正式报告：主产物是云文档
     where = f"「文件」里的 {main.name}" if main else "最新进展里的链接"
-    md = [f"🔗 [看完整产物]({page})"] if page else []
+    md = [f"🔗 [打开报告]({page})"] if page else []
     md += [f"🔗 [打开产物{i if len(links) > 1 else ''}]({u})" for i, u in enumerate(links, 1)]
     stage(app, card, st, "done", {
         "状态": LANE_DONE, "进度": P_DELIVERED,

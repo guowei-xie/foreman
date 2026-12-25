@@ -48,7 +48,7 @@ class FeishuWebhook(Notifier):
         if n.how:
             els.append(_md(f"<font color='grey'>{n.how}</font>", text_size="notation"))
         if self.board:
-            btns = [_btn("看完整产物", n.link, True)] if n.link else []
+            btns = [_btn("打开报告", n.link, True)] if n.link else []
             btns += [_btn("打开这张卡片", self.board.url(n.card), not n.link)] if n.card else []
             if not n.link:
                 btns.append(_btn("打开看板", self.board.url(), not n.card))
