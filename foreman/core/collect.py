@@ -82,7 +82,7 @@ def distill(app: App, day: Path, start: datetime, now: datetime, got: list[str],
     cfg, p = app.cfg, app.cfg["profile"]
     prompt = fill("distill", start=f"{start:%m-%d %H:%M}", end=f"{now:%m-%d %H:%M}", max_new=cfg["brief"]["max_new"],
                   profile="；".join(x for x in (p["role"], p["duties"]) if x) or "（没有填写，从材料里判断）",
-                  materials="\n".join(title[n].material for n in got),
+                  materials="\n".join(title[n].about(sources.options(cfg, title[n])) for n in got),
                   missing=("今天没取到的来源：" + "、".join(title[n].title for n in failed) + "。涉及它们的判断要更保守。\n") if failed else "",
                   code_can="、在登记的代码仓库新分支里改代码并本地提交" if cfg["repos"] else "（没有登记代码仓库，不要提需要改代码的建议）",
                   types="|".join(TYPES) if cfg["repos"] else TYPES[0],

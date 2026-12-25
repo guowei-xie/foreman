@@ -12,8 +12,9 @@ from . import agents, boards, config, install, lark, notify, osal, rhythm, sourc
 from .boards.feishu import SCOPES as BOARD_SCOPES, provision
 from .core import clock
 from .notify.base import Note
-from .sources import feishu_base, feishu_sheet
+from .sources import commands, feishu_base, feishu_sheet
 from .sources.tables import TableSource, need
+from .util import redact
 
 STEPS = {"env": "检查运行环境", "consent": "同意读取范围", "profile": "岗位和职责", "sources": "选择信息源", "lark": "飞书授权",
          "board": "建看板", "notify": "通知机器人", "brief": "简报和节奏", "repos": "代码仓库（可选）", "schedule": "定时运行"}
@@ -93,6 +94,8 @@ def set_sources(names: list[str]) -> dict:
     for n in names:
         if isinstance(known[n], TableSource) and not tables(config.load(), n):
             raise ValueError(f"「{known[n].title}」要先指定读哪张：foreman setup table <表格链接>")
+    if "commands" in names and not (config.load()["sources"].get("commands") or {}).get("items"):
+        raise ValueError("「自定义命令」要先登记：foreman setup command <名称> --note <说明> -- <命令…>")
     return config.update({"sources": {n: {"enabled": n in names} for n in known}})
 
 
@@ -115,6 +118,21 @@ def add_table(url: str) -> list[dict]:
     where = lambda x: {k: v for k, v in x.items() if k in ("table_id", "view_id", "token", "sheet_id")}
     new = config.update({"sources": {name: {"enabled": True, "tables": [*(x for x in tables(cfg, name) if where(x) != where(t)), t]}}})
     return [x for s in sources.BUILTIN if isinstance(s, TableSource) for x in tables(new, s.name)]
+
+
+def add_command(name: str, argv: list[str], note: str = "") -> str:
+    """登记一条采集时运行的只读命令，并打开对应的来源。先真的跑一次，跑不通就不登记。同名的更新。返回这次输出的开头。"""
+    if not name.strip() or not argv:
+        raise ValueError("要写名称和命令")
+    exe = shutil.which(argv[0])                       # 存绝对路径：定时任务里的 PATH 和终端里的不一定一样
+    if not exe:
+        raise ValueError(f"找不到这个命令：{argv[0]}")
+    cmd = [str(Path(exe).absolute()), *argv[1:]]
+    text = commands.run(cmd)
+    items = (config.load()["sources"].get("commands") or {}).get("items") or []
+    new, at = {"name": name, "command": cmd, "note": note}, next((i for i, x in enumerate(items) if x["name"] == name), len(items))
+    config.update({"sources": {"commands": {"enabled": True, "items": [*items[:at], new, *items[at + 1:]]}}})
+    return redact(text)[:500] or "（没有输出）"
 
 
 def consent() -> None:

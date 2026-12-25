@@ -114,6 +114,10 @@ def cmd_setup(a) -> int:
         if len(a.values) != 1:
             raise ValueError("用法：foreman setup table <多维表格或电子表格链接>")
         out([{"name": t["name"], "url": t["url"]} for t in setup.add_table(a.values[0])])
+    elif a.step == "command":
+        if len(a.values) != 1 or not a.after:
+            raise ValueError("用法：foreman setup command <名称> [--note 说明] -- <命令…>")
+        out(f"已登记「{a.values[0]}」，这次的输出开头：\n{setup.add_command(a.values[0], a.after, a.note)}")
     elif a.step == "schedule":
         out(setup.schedule())
     elif a.step == "unschedule":
@@ -162,11 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("patch", nargs="?", help="要改的部分（JSON），- 表示从标准输入读")
     c.add_argument("--apply", action="store_true")
     c = s.add_parser("setup", help="安装步骤")
-    c.add_argument("step", choices=["status", "consent", "sources", "scopes", "board", "notify", "repo", "table", "schedule", "unschedule"])
+    c.add_argument("step", choices=["status", "consent", "sources", "scopes", "board", "notify", "repo", "table", "command", "schedule", "unschedule"])
     c.add_argument("values", nargs="*")
     c.add_argument("--name", default="")
     c.add_argument("--base", default="")
     c.add_argument("--test-dir", default="")
+    c.add_argument("--note", default="")
     s.add_parser("doctor", help="体检")
     c = s.add_parser("import-legacy", help="从早期单人版迁移，默认只预演")
     c.add_argument("path")
@@ -177,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("worktree")
     c.add_argument("extra", nargs=argparse.REMAINDER)
     argv, after = list(sys.argv[1:] if argv is None else argv), []
-    if argv[:1] == ["setup"] and "--" in argv:        # -- 之后原样当作测试命令，里面的 -m 之类不归我们解析
+    if argv[:1] == ["setup"] and "--" in argv:        # -- 之后原样当作要登记的命令，里面的 -m 之类不归我们解析
         i = argv.index("--")
         argv, after = argv[:i], argv[i + 1:]
     a = p.parse_args(argv)

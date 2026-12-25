@@ -55,6 +55,10 @@ class Source:
     default = True
     timeout = 600
 
+    def about(self, opts: dict) -> str:
+        """放进提示词的材料说明；要带上用户自己的设置时覆盖它。"""
+        return self.material
+
     def collect(self, ctx: Ctx) -> str:
         """返回一句统计，如「120 条」。"""
         raise NotImplementedError

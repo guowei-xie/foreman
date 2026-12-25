@@ -115,6 +115,10 @@ def validate(cfg: dict) -> None:
             raise ValueError("登记仓库要有 name、path（绝对路径）、base（基线分支）")
         if not isinstance(r.get("test", []), list):
             raise ValueError('test 要写成参数列表，如 ["python3", "-m", "pytest"]')
+    for x in (cfg["sources"].get("commands") or {}).get("items") or []:
+        c = x.get("command")
+        if not x.get("name") or not isinstance(c, list) or not c or not all(isinstance(a, str) for a in c):
+            raise ValueError('自定义命令每项都要有 name 和 command，command 写成参数列表，如 ["/绝对路径/命令", "list"]')
     for c in cfg["readonly_commands"]:
         if not c.get("command"):
             raise ValueError("readonly_commands 每项都要有 command")

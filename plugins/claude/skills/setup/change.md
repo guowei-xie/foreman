@@ -28,6 +28,7 @@
 | 岗位和职责 | `profile.role`、`profile.duties` |
 | 信息源开关 | `FM setup sources <要开的全部名称…>`，不带名称是查看 |
 | 让简报参考某张飞书多维表格或电子表格 | `FM setup table '<表格链接>'`，两种都用它，会直接保存并打开对应来源；只读，可以多次运行接多张。多维表格：链接带视图就只读那个视图，不带就读整张表。电子表格：链接带 `sheet=` 就只读那个子表，不带就读所有没隐藏的子表。去掉某张：用 `FM config` 改 `sources.feishu_base.tables` 或 `sources.feishu_sheet.tables`。对内容有特别关注点的，写进 `brief.preference`。提示缺权限就按 install.md 的「lark 飞书授权」补。**不要为此去改 `board`**，那是主动助理自己的看板，会往里写卡片 |
+| 每天看一下某个内部系统、自己的工具，有情况就提建议 | `FM setup command '<名称>' --note '<这是什么、什么情况提建议、建议里写什么>' -- <命令和参数…>`。会先运行一次，成功才保存并打开来源；同名的会更新。命令用绝对路径，只能是查询，不经过 shell。运行前先确认它真的不改数据。这一步只管采集；出方案时也要查详情的，把查询命令另外登记到下面的 `readonly_commands`。去掉某条：用 `FM config` 改 `sources.commands.items` |
 | 登记代码仓库 | `FM setup repo <绝对路径> --base <基线分支> [--test-dir 子目录] -- <测试命令…>` |
 | 自己的只读命令 | `readonly_commands`：`[{"command": "/绝对路径/命令", "desc": "用途"}]`；Windows 路径用正斜杠，如 `C:/tools/x.exe` |
 
