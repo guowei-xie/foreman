@@ -28,5 +28,9 @@ class Board:
     def upload(self, cid: str, path: Path) -> None:
         raise NotImplementedError
 
+    def host(self, path: Path, name: str, token: str = "") -> dict | None:
+        """把产物存成点开就能看的网页，返回 {"token", "url"}；token 是上次返回的，用来覆盖原文件。不支持就返回 None。"""
+        return None
+
     def url(self, cid: str | None = None) -> str:
         raise NotImplementedError

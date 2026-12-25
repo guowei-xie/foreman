@@ -22,6 +22,8 @@
 | 通用的板块和顺序 | `brief.sections`：new 新建议、self 要你亲自处理、revive 搁置后又有变化、updates 已有卡片进展、done 你已自己做完、merged 已合并的重复、hints 疑似重复、overview 全局概览 |
 | 详略、条数 | `brief.detail`：简要 / 标准 / 详细；`brief.max_new`：每份最多几条新建议 |
 | 预出 plan 的开关 | `preplan`：true（默认）= 出建议时就备好 plan，拖一次直接执行，写了反馈也是带着它直接执行；false = 拖了再出 plan，审核后再拖一次才执行 |
+| 交付通知里放多少 | `notify.product`：速读（默认，结论、要你做的事、关键小表、折叠要点）/ 结论（只发一句，群里有别人时用） |
+| 产物长短 | `product.max_chars`：默认展开的部分最多多少字，默认 800，可设 200~10000，0 = 不限；折叠块里的不算 |
 | 关注什么、少报什么、语气 | `brief.preference`，一段自由文字 |
 | 哪类事不要再提 | `ignore_rules`，列表 |
 | 哪些群不看 | `chat_blacklist`，群名或群 ID |

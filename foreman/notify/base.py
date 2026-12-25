@@ -12,6 +12,9 @@ class Note:
     focus: str = ""                 # 高亮块：待你定 / 问题
     how: str = ""                   # 灰色一行：怎么操作
     card: str | None = None         # 有值时主按钮直达这张卡
+    link: str = ""                  # 产物网页：主按钮直接打开它
+    table: list = field(default_factory=list)        # 关键小表，第一行是表头
+    fold: str = ""                  # 折叠起来的其余要点
     sections: list = field(default_factory=list)     # 简报分块 [(标题, [行])]
 
 

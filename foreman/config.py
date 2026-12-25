@@ -12,7 +12,8 @@ from . import rhythm
 DEFAULTS: dict = {
     "agent": "claude",
     "board": {"type": "feishu"},                     # base_token / table_id / url
-    "notify": {"type": "feishu_webhook"},            # 推送地址在 secrets.json
+    "notify": {"type": "feishu_webhook", "product": "速读"},      # 推送地址在 secrets.json；product：交付通知里放「速读」版还是只放「结论」
+    "product": {"max_chars": 800},                   # 产物默认展开的部分最多多少字，0 = 不限
     "profile": {"role": "", "duties": ""},
     "sources": {},                                   # 名称 -> {"enabled": bool, ...选项}
     "ignore_rules": [],
@@ -98,6 +99,7 @@ def update(patch: dict) -> dict:
 
 SECTIONS = {"new": "新建议", "self": "要你亲自处理", "revive": "搁置后又有变化", "updates": "已有卡片进展",
             "done": "你已自己做完", "merged": "已合并的重复建议", "hints": "疑似重复提醒", "overview": "全局概览"}
+PRODUCT_NOTES = ("速读", "结论")
 DETAILS = ("简要", "标准", "详细")
 
 
@@ -110,6 +112,11 @@ def validate(cfg: dict) -> None:
         raise ValueError("poll_seconds 要在 60~86400 秒之间")
     if not isinstance(cfg["preplan"], bool):
         raise ValueError("preplan 只能是 true 或 false")
+    if cfg["notify"].get("product") not in PRODUCT_NOTES:
+        raise ValueError(f"notify.product 只能是 {PRODUCT_NOTES}")
+    n = cfg["product"].get("max_chars")
+    if type(n) is not int or (n and not 200 <= n <= 10000):
+        raise ValueError("product.max_chars 要在 200~10000 之间，0 表示不限")
     for r in cfg["repos"]:
         if not Path(r.get("path", "")).is_absolute() or not r.get("name") or not r.get("base"):
             raise ValueError("登记仓库要有 name、path（绝对路径）、base（基线分支）")

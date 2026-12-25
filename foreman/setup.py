@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agents, boards, config, install, lark, notify, osal, rhythm, sources
+from .boards.drive import SCOPES as DRIVE_SCOPES
 from .boards.feishu import SCOPES as BOARD_SCOPES, provision
 from .core import clock
 from .notify.base import Note
@@ -22,8 +23,8 @@ DOC_SCOPES = ("docx:document:create", "docx:document:write_only", "docx:document
 
 
 def scopes(cfg: dict) -> list[str]:
-    """看板必需 + 新建云文档 + 所选来源需要的。"""
-    out = [*BOARD_SCOPES, *DOC_SCOPES]
+    """看板必需 + 存产物 + 新建云文档 + 所选来源需要的。"""
+    out = [*BOARD_SCOPES, *DRIVE_SCOPES, *DOC_SCOPES]
     for s in sources.enabled(cfg):
         out += s.scopes
     return list(dict.fromkeys(out))

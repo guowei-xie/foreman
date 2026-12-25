@@ -22,7 +22,7 @@ from ..boards.base import (LANE_AGENT, LANE_DONE, LANE_ME, LANE_SUGGEST, P_ASK, 
                            P_REVISE, PRIORITIES, WORKING)
 from ..prompts import fill
 from ..util import clip, first_line, log
-from . import ledger, perms, takeover
+from . import ledger, perms, product, takeover
 from .app import App, Stopped
 
 TAG = {"plan": P_PLAN, "revise": P_REVISE, "exec": P_EXEC}
@@ -36,7 +36,8 @@ N_PLAN = "满意：直接拖到「交给 agent」｜要改：先写「我的反�
 N_ASK = "回答：写「我的反馈」再拖到「交给 agent」｜按推荐继续：直接拖｜选项详情在卡片「最新进展」"
 N_ERR = "重试：拖回「交给 agent」｜要补充说明：先写「我的反馈」再拖"
 N_UNSENT = "拖回「交给 agent」只会重新发送，不会开始执行"
-N_DONE = "产物在卡片「文件」里｜要返工：先写「我的反馈」再拖到「交给 agent」"
+N_REDO = "要返工：先写「我的反馈」再拖到「交给 agent」"
+N_DONE = "产物在卡片「文件」里｜" + N_REDO
 
 
 def title(card: dict) -> str:
@@ -82,7 +83,50 @@ def start(app: App, card: dict, st: dict, kind: str, prompt: str, *, fork: bool 
         st["attempt"]["fork"] = False
     if out["docs"]:
         st["docs"] = list(dict.fromkeys(st.get("docs", []) + out["docs"]))
-    (finish_exec if kind == "exec" else finish_plan)(app, card, st, out["result"])
+    if kind == "exec":
+        return finish_exec(app, card, st, trim(app, card, st, caps, out["result"]))
+    finish_plan(app, card, st, out["result"])
+
+
+def trim(app: App, card: dict, st: dict, caps, result: str) -> str:
+    """默认展开的内容明显超长时，让原会话精简一次。没精简成就用原来的那份，不耽误交付。"""
+    top, work = app.cfg["product"]["max_chars"], app.work(card["id"], st)
+    page = work / product.NAMES[0]
+    if not top or "===ASK===" in result or not page.exists():
+        return result
+    old = page.read_text("utf-8", errors="replace")
+    if (n := product.visible(old)) <= top * 1.25:
+        return result
+    app.save(card["id"], st)
+    try:
+        out = app.ask(f"产物.html 默认展开的部分有 {n} 字，超过了 {top} 字的上限，读起来太累。只改排版和详略，不重做分析、不改结论和数字："
+                      "把次要内容收进折叠块，重复的删掉，啰嗦的改短；用户必须知道的风险和待办仍留在展开部分。"
+                      "用户明确要求过详细版的，不用改文件。最后把交付内容重新输出一遍。\n" + rules(app) + "\n" + fill("exec_format"),
+                      caps, app.cwd(st), "exec", resume=st["session"], raw_dir=work, cid=card["id"])
+        if "===ASK===" in out["result"] or not page.exists():
+            raise RuntimeError("没有按要求交付")
+        log(f"{card['id']} 产物展开部分 {n} 字，精简后 {product.visible(page.read_text('utf-8', errors='replace'))} 字")
+        return out["result"]
+    except Stopped:
+        raise
+    except Exception as e:
+        log(f"{card['id']} 精简产物失败，按原样交付：{e}")
+        page.write_text(old, "utf-8")
+        return result
+
+
+def host(app: App, card: dict, st: dict, file: Path | None) -> str:
+    """产物存成能直接打开的网页，返回链接；失败不影响交付。返工时覆盖原文件，链接不变。"""
+    if not file:
+        return ""
+    try:
+        page = app.board.host(file, title(card), (st.get("page") or {}).get("token", ""))
+    except Exception as e:
+        log(f"{card['id']} 产物没能存到云空间，通知改为打开卡片：{e}")
+        return ""
+    if page:
+        st["page"] = page
+    return (page or {}).get("url", "")
 
 
 # ---------------------------------------------------------------- 收尾
@@ -155,14 +199,18 @@ def finish_exec(app: App, card: dict, st: dict, result: str) -> None:
     links = [l[5:].strip() for l in body.splitlines() if l.startswith("LINK:")]
     summary = "\n".join(l for l in body.splitlines() if not l.startswith("LINK:")).strip()
     work = app.work(card["id"], st)
-    main = next((work / n for n in ("产物.html", "产物.md") if (work / n).exists()), None)
+    main = product.main_file(work)
+    page = host(app, card, st, main)
+    formal = next((u for u in links if any(t in u for t in st.get("docs", []))), "")     # 正式报告：主产物是云文档
     where = f"「文件」里的 {main.name}" if main else "最新进展里的链接"
-    md = [f"🔗 [打开产物{i if len(links) > 1 else ''}]({u})" for i, u in enumerate(links, 1)]
+    md = [f"🔗 [看完整产物]({page})"] if page else []
+    md += [f"🔗 [打开产物{i if len(links) > 1 else ''}]({u})" for i, u in enumerate(links, 1)]
     stage(app, card, st, "done", {
         "状态": LANE_DONE, "进度": P_DELIVERED,
-        "下一步": f"看产物：{where}" + ("，或最新进展里的链接" if links and main else "") + "；要返工就写反馈再拖",
-        "最新进展": head + f"✅ 已交付（主产物见{where}）\n{summary[:1200]}" + "".join("\n" + m for m in md) + f"\n\n{HOW_DONE}"},
-        dict(title="✅ 已交付", body=clip(first_line(summary), 150) + ("\n" + "　".join(md) if md else ""), sub=title(card), kind="done", how=N_DONE), main)
+        "下一步": f"看产物：{where}" + ("，或最新进展里的链接" if md and main else "") + "；要返工就写反馈再拖",
+        "最新进展": head + f"✅ 已交付（主产物见{where}）\n{product.plain(summary)[:1200]}" + "".join("\n" + m for m in md) + f"\n\n{HOW_DONE}"},
+        dict(title="✅ 已交付", sub=title(card), kind="done", link=formal or page or (links[0] if links else ""),
+             how=N_REDO if page or links else N_DONE, **product.note(summary, app.cfg["notify"]["product"] == "结论")), main)
 
 
 # ---------------------------------------------------------------- 预出 plan
@@ -228,8 +276,13 @@ def plan_prompt(app: App, card: dict, extra: str = "") -> str:
             + (f"可以查看的代码仓库（只读）：{repos}。" if repos else "") + fill("plan_format"))
 
 
+def rules(app: App) -> str:
+    top = app.cfg["product"]["max_chars"]
+    return fill("product_rules", limit=f"合计不超过 {top} 字，手机上两三屏看完" if top else "尽量短")
+
+
 def exec_rules(app: App, card: dict, st: dict) -> str:
-    return (f"产物文件都写在目录（{app.work(card['id'], st)}）下。" + fill("product_rules")
+    return (f"产物文件都写在目录（{app.work(card['id'], st)}）下。" + rules(app)
             + (perms.code_guide(app.cfg, card["id"]) if is_code(card) else "\n") + fill("exec_format") + "\n\n" + fill("ask_rules"))
 
 

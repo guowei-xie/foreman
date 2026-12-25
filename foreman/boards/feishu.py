@@ -8,6 +8,7 @@ from .. import lark
 from ..util import text_of
 from .base import FIELDS, LANES, PRIORITIES, TYPES, Board
 from . import base as b
+from . import drive
 
 OLD_SHELVE = "收起"                # 「搁置/归档」在 0.6 及更早的名字
 SELECTS = ("状态", "进度", "优先级", "类型")
@@ -108,6 +109,9 @@ class FeishuBoard(Board):
         # lark-cli 只接受当前目录下的相对路径
         need(lark.call(["base", "+record-upload-attachment", *self.at, "--record-id", cid, "--field-id", "文件", "--file", path.name],
                        cwd=path.parent), "上传附件")
+
+    def host(self, path: Path, name: str, token: str = "") -> dict:
+        return drive.put(path, name, token)
 
     def url(self, cid: str | None = None) -> str:
         return self.cfg["url"] + (f"&record={cid}" if cid else "")

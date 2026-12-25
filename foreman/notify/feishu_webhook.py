@@ -37,10 +37,21 @@ class FeishuWebhook(Notifier):
             els.append({"tag": "column_set", "background_style": f"{color}-50", "horizontal_spacing": "8px", "columns": [
                 {"tag": "column", "width": "weighted", "weight": 1, "padding": "8px 12px", "elements": [_md(tidy(n.focus))]}]})
         els += [_md(f"**{h}**\n" + "\n".join(f"- {tidy(r)}" for r in rows)) for h, rows in n.sections if rows]
+        if n.table:
+            head, *rows = n.table
+            els.append({"tag": "table", "page_size": 10, "row_height": "auto",
+                        "columns": [{"name": f"c{i}", "display_name": h, "data_type": "text"} for i, h in enumerate(head)],
+                        "rows": [{f"c{i}": c for i, c in enumerate(r)} for r in rows]})
+        if n.fold:
+            els.append({"tag": "collapsible_panel", "expanded": False, "header": {"title": {"tag": "plain_text", "content": "其余要点（点开看）"}},
+                        "elements": [_md(tidy(n.fold))]})
         if n.how:
             els.append(_md(f"<font color='grey'>{n.how}</font>", text_size="notation"))
         if self.board:
-            btns = ([_btn("打开这张卡片", self.board.url(n.card), True)] if n.card else []) + [_btn("打开看板", self.board.url(), not n.card)]
+            btns = [_btn("看完整产物", n.link, True)] if n.link else []
+            btns += [_btn("打开这张卡片", self.board.url(n.card), not n.link)] if n.card else []
+            if not n.link:
+                btns.append(_btn("打开看板", self.board.url(), not n.card))
             els.append({"tag": "column_set", "horizontal_spacing": "8px", "columns": btns})
         return {"schema": "2.0", "config": {"summary": {"content": f"{n.title} {n.sub}".strip()}},
                 "header": {"title": {"tag": "plain_text", "content": n.title}, "template": color,
