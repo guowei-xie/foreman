@@ -1,7 +1,7 @@
 {
   "name": "foreman",
   "displayName": "主动助理 foreman",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "每天汇总你的信息源、给出可以交给 agent 做的建议和方案；你在飞书看板上批准，它在后台执行、交付，随时可以人工接管。",
   "repository": "https://github.com/guowei-xie/foreman",
   "license": "MIT",
