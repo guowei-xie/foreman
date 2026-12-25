@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, boards, config, install, lark, notify, osal, rhythm, sources
+from . import __version__, agents, boards, config, install, lark, notify, osal, rhythm, sources
 from .boards.drive import SCOPES as DRIVE_SCOPES
 from .boards.feishu import SCOPES as BOARD_SCOPES, provision
 from .core import clock
@@ -204,6 +204,7 @@ def doctor() -> list[tuple[bool, str, str]]:
             out.append((r[0], name, r[1]) if isinstance(r, tuple) else (True, name, str(r or "正常")))
         except Exception as e:
             out.append((False, name, str(e)[:200]))
+    out.append((True, "版本", __version__))
     for k, v in check_env(cfg).items():
         out.append((v["ok"], k, v["info"]))
     lk = check_lark(cfg)

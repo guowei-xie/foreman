@@ -176,6 +176,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--test-dir", default="")
     c.add_argument("--note", default="")
     s.add_parser("doctor", help="体检")
+    c = s.add_parser("upgrade", help="升级到最新版：更新插件，再把后台换成新版")
+    c.add_argument("--check", action="store_true", help="只看现在的版本和有没有新版")
+    c.add_argument("--yes", action="store_true", help="用户已经同意不能退回的变化")
     c = s.add_parser("import-legacy", help="从早期单人版迁移，默认只预演")
     c.add_argument("path")
     c.add_argument("--webhook-file")
@@ -255,6 +258,11 @@ def _run(a) -> int:
         for ok, n, info in rows:
             print(f"{'✅' if ok else '❌'} {n}：{info}")
         return 0 if all(ok for ok, _, _ in rows) else 1
+    elif a.cmd == "upgrade":
+        from . import upgrade
+        code, text = upgrade.run(config.load(), check=a.check, yes=a.yes)
+        out(text)
+        return code
     elif a.cmd == "import-legacy":
         from . import legacy
         pl = legacy.plan(Path(a.path), Path(a.webhook_file) if a.webhook_file else None)

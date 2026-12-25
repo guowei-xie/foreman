@@ -47,11 +47,18 @@ def current() -> str:
     return f.read_text("utf-8").strip() if f.exists() else ""
 
 
+def _num(ver: str) -> list[int]:
+    return [int(x) for x in ver.split("-")[0].split(".") if x.isdigit()]
+
+
 def sync() -> str:
-    """返回 same / updated / busy（有卡片在处理或正在出简报，先不换）。"""
+    """返回 same / updated / busy（有卡片在处理或正在出简报，先不换）/ older（后台已经更新，这份是旧窗口里的旧插件，不往回换）。"""
     home, ver = config.home(), digest()
-    if ver == current() and (home / "bin" / "foreman").exists():
-        return "same"
+    if (home / "bin" / "foreman").exists():
+        if ver == current():
+            return "same"
+        if _num(ver) < _num(current()) and (home / "app" / current()).is_dir():
+            return "older"
     (home / "state").mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
     lock, lock2 = (osal.current().try_lock(home / "state" / n) for n in ("poll.lock", "collect.lock"))

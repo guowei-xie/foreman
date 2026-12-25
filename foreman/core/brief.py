@@ -47,6 +47,8 @@ def build(app: App, data: dict) -> Note:
             secs.append((HEADS[k].format(n=len(rows)) + ("；带 📋 的 plan 已备好，拖了直接执行" if ready else ""), rows))
     if data.get("learn"):
         secs.append(("💡 看出了你的一些习惯，要不要记住（在「建议」泳道，你同意才生效）", [row(data["learn"])]))
+    if data.get("release"):
+        secs.append((f"🆕 主动助理有新版 {data['release']}", ["在 Claude Code 里说「升级主动助理」就行；不升级也照常用，这个版本不再提醒"]))
     warn = [f"{t}今天没取到，下次会补上" for t in data.get("missing") or []] + list(data.get("warnings") or [])
     if warn:
         secs.append(("⚠️ 这份简报不完整", warn))

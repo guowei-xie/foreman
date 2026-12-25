@@ -64,33 +64,35 @@
 
 ## 升级
 
-默认不会自动升级。有新版本时：
+**0.8.1 及以后**：在 Claude Code 里说「升级主动助理」。它会查新版、更新插件、把后台换成新版、体检，再告诉你变了什么；有不能退回的变化会先问你。有新版时简报里会提一句，不会自动升级。
 
-1. 在终端运行：
-   ```
-   claude plugin marketplace update foreman
-   claude plugin update foreman@foreman
-   ```
-2. 在已经打开的 Claude Code 会话里输入 `/reload-plugins`，或重开 Claude Code。
-3. 运行一次 `/foreman:setup`，把后台同步到新版本。**这一步不能省**：定时任务用的是 `~/.foreman` 里的一份拷贝，只更新插件，后台仍在跑旧版。后台正在处理卡片或出简报时会先不换，过一会儿再运行一次。
+**0.8.0 及更早**：旧版里还没有升级功能，这一次把下面这段话发给 Claude Code，以后就只用说「升级主动助理」：
 
-配置、看板和卡片都会保留，不用重新安装。
+```
+帮我把 foreman 插件（主动助理）升级到最新版：
+1. 运行 claude plugin marketplace update foreman
+2. 运行 claude plugin marketplace list --json，找到 foreman 的 installLocation，读里面的 CHANGELOG.md，用几句话告诉我从我现在的版本到最新版有什么变化；有「不能退回」的先问我同不同意，再往下做
+3. 运行 claude plugin update foreman@foreman
+4. 运行 claude plugin list --json，找到 foreman@foreman 的 installPath，再运行 "<installPath>/plugins/claude/bin/foreman" doctor。这一步会把后台换成新版，不能省；如果提示后台正在干活，过几分钟再运行一次
+5. 确认 ~/.foreman/app/CURRENT 里已经是新版本号，告诉我体检结果和要我做的事
+6. 提醒我在每个已打开的 Claude Code 窗口里输入 /reload-plugins
+```
 
-想自动更新插件：输入 `/plugin`，进入 Marketplaces，选 foreman，打开自动更新。插件更新后仍要做第 2、3 步。
+配置、看板和卡片都会保留，不用重新安装。每个版本的变化见[更新记录](CHANGELOG.md)。
 
-从 0.4 或更早的版本升级：新建议默认会先备好 plan，拖一次就直接执行；升级后的第一份简报会提醒一次。想保持原来的流程，见[「预出 plan」](#预出-plan)。
+已经打开的窗口要输入 `/reload-plugins` 或重开，斜杠命令才会用上新版。0.8.0 及更早的窗口如果不重新加载，再用 `/foreman:setup` 或 `/cards` 会把后台换回旧版。
 
-从 0.6 或更早的版本升级：看板上的「收起」会自动改名为「搁置/归档」，并显示在卡片标题下面，已勾选的保留。改名后旧版读不对这张看板，不要再退回旧版。通知直接打开产物需要两项新的飞书权限（上传文件、新建文件夹），运行 `/foreman:setup 补授权` 按提示点一下；不补也能正常交付。
+在 `/plugin` 的 Marketplaces 里打开了自动更新的，插件会自己更新，后台要等下一次运行 `/foreman:setup`、打开 `/cards` 或说「升级主动助理」才会换。
 
 ## 命令
 
 | 命令 | 作用 |
 |---|---|
 | `/cards` | 打开面板：看卡片会话，接管、交还，看方案和产物（不经过模型） |
-| `/foreman:setup` | 安装、改设置、排查。直接说想怎样，例如 `/foreman:setup 简报改到 9 点` |
+| `/foreman:setup` | 安装、升级、改设置、排查。直接说想怎样，例如 `/foreman:setup 简报改到 9 点` |
 | `/foreman:handback` | 在接管的会话里交还：已完成 / 按我改的继续 / 重新出方案 |
 
-其他事直接说就行，例如「现在出一份简报」「看看卡片会话」。
+其他事直接说就行，例如「现在出一份简报」「看看卡片会话」「升级主动助理」。
 
 ## 修改定时
 

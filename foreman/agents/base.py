@@ -66,6 +66,14 @@ class Agent:
         """[(项目, 索引全文, [(文件名, 近期改过的全文)])]"""
         return []
 
+    def refresh_plugin(self) -> Path:
+        """联网取一次最新的发布内容，返回它在本机的目录（里面有 .claude-plugin/plugin.json 和 CHANGELOG.md）。不改已装的插件。"""
+        raise NotImplementedError
+
+    def update_plugin(self) -> Path:
+        """把已装的插件更新到最新，返回新版的安装目录。"""
+        raise NotImplementedError
+
     def check(self) -> str:
         """可用就返回版本说明，否则抛错。"""
         raise NotImplementedError

@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .. import config, lark, rhythm, sources
+from .. import config, lark, rhythm, sources, upgrade
 from ..agents.base import Caps
 from ..boards.base import LANE_DONE, LANE_SUGGEST, PRIORITIES, TYPES
 from ..prompts import fill
@@ -257,6 +257,9 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         day.mkdir(parents=True, exist_ok=True)
         g = gather(app, now, day, since, wait)
         config.write_json(day / "来源.json", {"got": g["got"], "failed": g["failed"], "start": g["start"].isoformat(), "end": now.isoformat()})
+    release = "" if dry else upgrade.notice(app.agent, now)
+    if release and config.read_json(_notices(app), {}).get("release") == release:
+        release = ""                                  # 每个版本只提一次
     names = {s.name: s.title for s in sources.BUILTIN}
     log(f"采集完成（{'预览，' if dry else ''}{day.name}）：" + "，".join(f"{names[k]} {v}" for k, v in g["got"].items()))
     cards = learn.others(app.board.read())
@@ -291,7 +294,7 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
             data["learn"] = learn.weekly(app, now)
         except Exception as e:                        # 总结不出来不影响简报，下一份再试
             log(f"偏好总结失败：{type(e).__name__} {e}")
-    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, notice=notice,
+    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, notice=notice, release=release,
                 self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept + again])
     note = brief.build(app, data)
     write(day / "简报.md", brief.as_text(note) + "\n\n---\n\n" + (res.get("brief") or "")
@@ -304,6 +307,8 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
     elif app.notifier.send(note, now=now_):           # 真的发出去了才算提醒过
         if notice:
             config.write_json(_notices(app), {**config.read_json(_notices(app), {}), "preplan": now.isoformat()})
+        if release:
+            config.write_json(_notices(app), {**config.read_json(_notices(app), {}), "release": release})
         cut = f"{now - timedelta(days=REMIND_DAYS):%Y-%m-%d}"
         old = {k: v for k, v in config.read_json(_reminded(app), {}).items() if v["date"] >= cut}
         if show_self:

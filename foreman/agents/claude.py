@@ -17,6 +17,7 @@ HOME = Path("~/.claude").expanduser()
 BUNDLED = [("~/Library/Application Support/Claude/claude-code", "*/*/claude.app/Contents/MacOS/claude"),
            ("$APPDATA/Claude/claude-code", "*/claude.exe"),
            ("$LOCALAPPDATA/Packages", "Claude_*/LocalCache/Roaming/Claude/claude-code/*/claude.exe")]      # 桌面端内置的程序
+PLUGIN, MARKET = "foreman@foreman", "foreman"
 SESSION_CAP, TOTAL_CAP = 8_000, 50_000       # 单个会话 / 全部会话的字符上限
 
 
@@ -44,6 +45,29 @@ class Claude(Agent):
 
     def check(self) -> str:
         return subprocess.run(self.os.argv([self.binary(), "--version"]), capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+
+    # ---------------------------------------------------------------- 更新插件
+    def _plugin(self, *args: str, cwd: str | None = None) -> str:
+        p = subprocess.run(self.os.argv([self.binary(), "plugin", *args]), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=180, env={**clean_env(), "GIT_TERMINAL_PROMPT": "0"}, cwd=cwd, stdin=subprocess.DEVNULL)
+        if p.returncode:
+            raise RuntimeError(f"claude plugin {' '.join(args)} 失败：{(p.stderr or p.stdout).strip()[-300:]}")
+        return p.stdout
+
+    def _installed(self) -> dict:
+        hits = [p for p in json.loads(self._plugin("list", "--json")) if p.get("id") == PLUGIN]
+        if not hits:
+            raise RuntimeError("Claude Code 里没有装 foreman 插件")
+        return min(hits, key=lambda p: p.get("scope") != "user")      # 装了多处时以用户级的为准
+
+    def refresh_plugin(self) -> Path:
+        self._plugin("marketplace", "update", MARKET)
+        return Path(next(m["installLocation"] for m in json.loads(self._plugin("marketplace", "list", "--json")) if m["name"] == MARKET))
+
+    def update_plugin(self) -> Path:
+        p = self._installed()
+        self._plugin("update", PLUGIN, "--scope", p.get("scope") or "user", cwd=p.get("projectPath"))
+        return Path(self._installed()["installPath"])
 
     # ---------------------------------------------------------------- 跑一轮
     def _setting(self, key: str) -> str | None:
