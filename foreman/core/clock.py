@@ -63,7 +63,10 @@ class QuietNotifier(Notifier):
     def send(self, note: Note, now: bool = False) -> bool:
         if now or not rhythm.quiet(self.cfg["rhythm"], datetime.now()):
             return self.inner.send(note)
-        config.write_json(_f("outbox") / f"{time.time_ns()}.json", asdict(note), private=True)
+        t = time.time_ns()
+        while (_f("outbox") / f"{t}.json").exists():  # Windows 的时钟不够细，同一瞬间的两条不能互相盖掉
+            t += 1
+        config.write_json(_f("outbox") / f"{t}.json", asdict(note), private=True)
         log(f"免打扰时段，通知稍后再发：{note.title}")
         return True
 

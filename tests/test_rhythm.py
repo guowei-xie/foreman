@@ -114,6 +114,14 @@ def quiet(monkeypatch):
     return on
 
 
+def test_notes_held_at_the_same_instant_are_all_kept(app, quiet, monkeypatch):
+    monkeypatch.setattr(clock.time, "time_ns", lambda: 1_700_000_000_000_000_000)
+    for t in "一二三":
+        app.notify(title=t)
+    quiet[0] = False
+    assert app.notifier.flush() == 3 and [n.title for n in app.notifier.inner.sent] == ["一", "二", "三"]
+
+
 def test_quiet_holds_notes_and_new_cards(app, card, quiet):
     app.notify(title="一")
     app.notifier.inner.ok = False
