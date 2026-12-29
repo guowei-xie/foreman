@@ -42,7 +42,7 @@ def shell(tmp_path, monkeypatch):
     f.write_text(f.read_text("utf-8").replace("def refresh_schedule() -> bool:", "def refresh_schedule() -> bool:\n    return False"), "utf-8")
     if sys.platform == "linux":                       # 同 conftest：借用 macOS 的实现；另起的进程里要再换一次
         with (root / "foreman" / "osal" / "__init__.py").open("a", encoding="utf-8") as h:
-            h.write("\n\ndef current():\n    from .macos import MacOS\n    return MacOS()\n")
+            h.write("\n\ndef current():\n    from .macos import MacOS\n    MacOS.schedule_status = lambda self: dict.fromkeys((\"poll\", \"collect\"), False)\n    return MacOS()\n")
     (root / ".claude-plugin").mkdir()
     (root / ".claude-plugin" / "plugin.json").write_text('{"version": "9.1.0"}', "utf-8")
     (root / "CHANGELOG.md").write_text(LOG.format(stop=""), "utf-8")
