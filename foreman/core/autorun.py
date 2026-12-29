@@ -1,7 +1,7 @@
 """直接执行：新建议出完 plan 就做，不等你拖。结果和简报合成一条发。
 
 和拖卡走的是同一套流程、同一份权限清单，只是少了批准这一步，通知先收着写进简报。
-改代码的、疑似重复的不直接做，仍等你拖。简报最多等 WAIT 秒，没做完的继续做，做完单独通知。
+改代码的、疑似重复的、用到邮件的（外部的人也能发进来）不直接做，仍等你拖。简报最多等 WAIT 秒，没做完的继续做，做完单独通知。
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ class Jobs:
         live = lambda k: k in cards and not cards[k]["搁置/归档"]
         for cid in self.rows:
             c = cards.get(cid)
-            if c and c.get("状态") == LANE_SUGGEST and not flow.is_code(c) and not any(map(live, (known.get(cid) or {}).get("重复") or [])):
+            if c and c.get("状态") == LANE_SUGGEST and not self.rows[cid].get("mail") and not flow.is_code(c) and not any(map(live, (known.get(cid) or {}).get("重复") or [])):
                 self.auto.add(cid)
             self.box[cid] = Inbox(app.notifier)
         self.deps = {cid: set((known.get(cid) or {}).get("依赖") or []) & self.auto for cid in self.rows}

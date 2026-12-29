@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -35,7 +36,9 @@ def call(args: list[str], cwd: Path | None = None, retries: int = 5, timeout: fl
         except OSError as e:
             return {"ok": False, "error": {"message": f"运行 lark-cli 失败：{e}"}}
         try:
-            out = json.loads(res.stdout or res.stderr)
+            raw = res.stdout.strip() or res.stderr
+            at = re.search(r"^\{", raw, re.M)              # 有的命令会在错误前面多打一行提示，提示里也可能有花括号
+            out = json.loads(raw[at.start():] if at else raw)
         except json.JSONDecodeError:
             out = {"ok": False, "error": {"message": (res.stderr or res.stdout)[:300]}}
         err = out.get("error") or {}

@@ -53,7 +53,7 @@ def build(app: App, data: dict) -> Note:
         why = x.get("详述") if b["detail"] == "详细" and x.get("详述") else x.get("说明")
         why = clip(tidy(why or "").replace("\n", " "), n) if n else ""
         return redact((f"**{x['优先级']}** " if x.get("优先级") else "") + (f"[{x['标题']}]({url})" if url else x["标题"])
-                      + (f"　[打开]({x['链接']})" if x.get("链接") else "") + (f"　<font color='grey'>{why}</font>" if why else "") + plan(x.get("plan")) + reply(x))
+                      + (f"　[打开]({x['链接']})" if x.get("链接") else f"　📧 {x['出处']}" if x.get("出处") else "") + (f"　<font color='grey'>{why}</font>" if why else "") + plan(x.get("plan")) + reply(x))
 
     secs = [("🔔 升级后的变化（只提醒这一次）", [data["notice"]])] if data.get("notice") else []
     ran = [x for x in data.get("new") or [] if x.get("run")]
@@ -66,7 +66,7 @@ def build(app: App, data: dict) -> Note:
                 secs.append((f"⚡ 已直接执行 {len(ran)} 条" + ("，还在做的做完单独通知" if any(x["run"]["kind"] == "doing" for x in ran) else ""), [result(x) for x in ran]))
             rows = [row(x) for x in rest]
             if data.get("auto") and rows:             # 预览不动手
-                secs.append((f"🆕 新建议 {len(rows)} 条（正式出简报时会直接执行，改代码的和疑似重复的除外）", rows))
+                secs.append((f"🆕 新建议 {len(rows)} 条（正式出简报时会直接执行，改代码的、疑似重复的和来自邮件的除外）", rows))
                 continue
         if rows:
             ready = k == "new" and any(x.get("plan") for x in rest)

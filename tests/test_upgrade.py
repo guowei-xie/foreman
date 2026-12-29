@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import sys
@@ -58,6 +59,18 @@ def test_upgrade_swaps_plugin_and_background(shell):
     assert f"{__version__} → 9.1.0" in text and text.index("新功能甲") < text.index("新功能乙") and "很早的" not in text
     assert "👉 要你做\n- 点一下授权" in text and "✅ 看板" in text and "/reload-plugins" in text
     assert upgrade.run(config.load())[1].startswith("已经是最新版 9.1.0") and shell.updated == 1
+
+
+def test_new_source_is_offered_to_users_of_old_versions(shell):
+    """旧版的升级命令只会用新版代码跑体检，询问要从那里出来；插件自动更新的，在「已经是最新版」后面补问。"""
+    config.update({"sources": {"feishu_chat": {"enabled": True}}})
+    upgrade.run(config.load())
+    path = [os.path.join(os.environ["SystemRoot"], "System32")] if sys.platform == "win32" else ["/usr/bin", "/bin"]
+    p = upgrade._new({**install.env(), "PATH": os.pathsep.join(path)}, "doctor")      # 另起的进程里找不到 lark-cli，不会真的调飞书
+    assert "👉 新增了信息源「飞书邮箱」" in p.stdout, p.stderr
+    assert "飞书邮箱" in upgrade.run(config.load())[1]
+    config.update({"sources": {"feishu_mail": {"enabled": False}}})
+    assert "👉" not in upgrade.run(config.load())[1]
 
 
 def test_check_changes_nothing(shell, capsys):

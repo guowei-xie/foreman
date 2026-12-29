@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from .boards.feishu import SCOPES as BOARD_SCOPES, provision
 from .core import clock
 from .notify.base import Note
 from .sources import commands, feishu_base, feishu_sheet
+from .sources.base import Ctx
+from .sources.feishu_mail import FeishuMail
 from .sources.tables import TableSource, need
 from .util import redact
 
@@ -80,7 +83,19 @@ def recommend(role: str) -> dict[str, bool]:
 def list_sources(cfg: dict) -> list[dict]:
     on, rec = {s.name for s in sources.enabled(cfg)}, recommend(cfg["profile"]["role"])
     return [{"name": s.name, "title": s.title, "desc": s.desc, "enabled": s.name in on, "recommended": rec[s.name],
-             "needs": list(s.needs), "scopes": list(s.scopes)} for s in sources.BUILTIN]
+             "needs": list(s.needs), "scopes": list(s.scopes), **({"ask": s.ask} if s.ask else {})} for s in sources.BUILTIN]
+
+
+def offers() -> str:
+    """新增的、还没问过用户要不要开的来源。写进体检输出：升级命令会用新版代码跑一次体检，从旧版升上来的也能看到。
+
+    配置里写过开关（不管开还是关）就算问过；还没选过来源的新用户由安装向导来问。"""
+    have = config.raw().get("sources") or {}
+    todo = [s for s in sources.BUILTIN if s.ask and have and "enabled" not in (have.get(s.name) or {})]
+    cmd = lambda s, on: f"foreman config '{json.dumps({'sources': {s.name: {'enabled': on}}})}' --apply"
+    return "\n\n".join(f"👉 新增了信息源「{s.title}」，请用选择题问用户一次，默认不打开：{s.ask}。\n"
+                       f"- 用户选打开：运行 {cmd(s, True)}；再运行 foreman setup status，lark.missing 非空就带用户补授权；最后运行 foreman doctor 确认能读\n"
+                       f"- 用户选不要：运行 {cmd(s, False)}，以后不再问" for s in todo)
 
 
 def set_sources(names: list[str]) -> dict:
@@ -212,6 +227,8 @@ def doctor() -> list[tuple[bool, str, str]]:
     add("看板", lambda: f"能读，{len(boards.get(cfg).read())} 张卡片")
     add("通知", lambda: (bool(config.secrets().get("feishu_webhook")), "已配置（不发测试消息）" if config.secrets().get("feishu_webhook") else "没有配置机器人"))
     add("配置", lambda: config.validate(cfg))
+    if any(s.name == "feishu_mail" for s in sources.enabled(cfg)):
+        add("飞书邮箱", lambda: FeishuMail().check(Ctx(datetime.now(), datetime.now(), config.home(), cfg, {}, None, deadline=time.monotonic() + 60)))
     for r in cfg["repos"]:
         add(f"仓库 {r['name']}", lambda r=r: ((Path(r["path"]) / ".git").exists(), r["path"]))
     st = osal.current().schedule_status()

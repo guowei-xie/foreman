@@ -22,7 +22,7 @@
 | 通用的板块和顺序 | `brief.sections`：new 新建议、self 要你亲自处理、waiting 在等别人、revive 搁置后又有变化、updates 已有卡片进展、done 你已自己做完、merged 已合并的重复、hints 疑似重复、overview 全局概览 |
 | 详略、条数 | `brief.detail`：简要 / 标准 / 详细；`brief.max_new`：每份最多几条新建议 |
 | 预出 plan 的开关 | `preplan`：true（默认）= 出建议时就备好 plan，拖一次直接执行，写了反馈也是带着它直接执行；false = 拖了再出 plan，审核后再拖一次才执行 |
-| 新建议不用拖、直接做完汇报 | `brief.auto`：true = 出完 plan 就执行，结果和简报合成一条发（最多等 30 分钟）；false（默认）= 等用户拖。只给某一份开，就写在 `rhythm.briefs` 的那一项里。打开前先告诉用户：简报会晚一些、用不上的也花用量、权限不变、改代码的和疑似重复的仍等拖 |
+| 新建议不用拖、直接做完汇报 | `brief.auto`：true = 出完 plan 就执行，结果和简报合成一条发（最多等 30 分钟）；false（默认）= 等用户拖。只给某一份开，就写在 `rhythm.briefs` 的那一项里。打开前先告诉用户：简报会晚一些、用不上的也花用量、权限不变、改代码的、疑似重复的和用到邮件的仍等拖 |
 | 交付通知里放多少 | `notify.product`：速读（默认，结论、要你做的事、关键小表、折叠要点）/ 结论（只发一句，简报里也不显示回复要点，群里有别人时用） |
 | 产物长短 | `product.max_chars`：默认展开的部分最多多少字，默认 800，可设 200~10000，0 = 不限；折叠块里的不算 |
 | 关注什么、少报什么、语气 | `brief.preference`，一段自由文字 |
@@ -34,7 +34,8 @@
 | 哪类事不要再提 | `ignore_rules`，列表 |
 | 哪些群不看 | `chat_blacklist`，群名或群 ID |
 | 岗位和职责 | `profile.role`、`profile.duties` |
-| 信息源开关 | `FM setup sources <要开的全部名称…>`，不带名称是查看 |
+| 信息源开关 | `FM setup sources <要开的全部名称…>`，不带名称是查看。**要带上原来开着的全部名称**，漏写的会被关掉 |
+| 读飞书邮箱 | 信息源 `feishu_mail`，默认关。打开前告诉用户：会读收件箱的正文，只读，不发信、不下载附件，验证码跳过；用到邮件的新建议不会直接执行。打开后看 `FM setup status` 的 `lark`，缺权限按 install.md 的「lark 飞书授权」补 |
 | 让简报参考某张飞书多维表格或电子表格 | `FM setup table '<表格链接>'`，两种都用它，会直接保存并打开对应来源；只读，可以多次运行接多张。多维表格：链接带视图就只读那个视图，不带就读整张表。电子表格：链接带 `sheet=` 就只读那个子表，不带就读所有没隐藏的子表。去掉某张：用 `FM config` 改 `sources.feishu_base.tables` 或 `sources.feishu_sheet.tables`。对内容有特别关注点的，写进 `brief.preference`。提示缺权限就按 install.md 的「lark 飞书授权」补。**不要为此去改 `board`**，那是主动助理自己的看板，会往里写卡片 |
 | 每天看一下某个内部系统、自己的工具，有情况就提建议 | `FM setup command '<名称>' --note '<这是什么、什么情况提建议、建议里写什么>' -- <命令和参数…>`。会先运行一次，成功才保存并打开来源；同名的会更新。命令用绝对路径，只能是查询，不经过 shell。运行前先确认它真的不改数据。这一步只管采集；出方案时也要查详情的，把查询命令另外登记到下面的 `readonly_commands`。去掉某条：用 `FM config` 改 `sources.commands.items` |
 | 登记代码仓库 | `FM setup repo <绝对路径> --base <基线分支> [--test-dir 子目录] -- <测试命令…>` |

@@ -270,6 +270,8 @@ def _run(a) -> int:
         rows = setup.doctor()
         for ok, n, info in rows:
             print(f"{'✅' if ok else '❌'} {n}：{info}")
+        if more := setup.offers():
+            print("\n" + more)
         return 0 if all(ok for ok, _, _ in rows) else 1
     elif a.cmd == "upgrade":
         from . import upgrade

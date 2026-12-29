@@ -53,6 +53,7 @@ class Source:
     scopes: tuple[str, ...] = ()    # 需要的飞书权限
     needs: tuple[str, ...] = ()     # 依赖的其他来源（要先取）
     default = True
+    ask = ""                        # 默认关、但要单独问一次用户要不要开的：写清会读什么
     timeout = 600
 
     def about(self, opts: dict) -> str:

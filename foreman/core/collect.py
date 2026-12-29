@@ -17,6 +17,7 @@ from ..boards.base import LANE_DONE, LANE_SUGGEST, PRIORITIES, TYPES
 from ..prompts import fill
 from ..sources.base import Ctx
 from ..sources.feishu_chat import FeishuChat, sent_at
+from ..sources.feishu_mail import FeishuMail
 from ..util import clip, log, redact, write
 from . import autorun, brief, clock, flow, learn, ledger, recap, situation, waiting
 from .app import App
@@ -98,16 +99,20 @@ def distill(app: App, day: Path, start: datetime, now: datetime, got: list[str],
 
 # ---------------------------------------------------------------- 核实「要你亲自处理」
 def verify(app: App, res: dict, now: datetime, shared: dict) -> tuple[list[dict], list[tuple[str, str]], dict]:
-    """回原会话看你是否已处理、去掉提醒过的。返回（保留, [(事项, 去掉的原因)], 推送成功后要写入的提醒记录）。"""
-    chat, old = FeishuChat(), config.read_json(_reminded(app), {})
+    """回原会话（邮件回原话题）看你是否已处理、去掉提醒过的。返回（保留, [(事项, 去掉的原因)], 推送成功后要写入的提醒记录）。"""
+    chat, mail, old = FeishuChat(), FeishuMail(), config.read_json(_reminded(app), {})
     ctx = Ctx(now, now, app.home, app.cfg, {}, app.agent, shared, time.monotonic() + 600)
     kept, dropped, new = [], [], {}
     for s in res.get("self") or []:
         name, mid = s.get("事项") or "", (s.get("原消息id") or "").strip()
         seen = old.get(mid) or next((v for v in old.values() if v["事项"] == name), None)
-        if s.get("来源") == "聊天" or mid:
+        by_mail = s.get("来源") == "邮件"
+        if by_mail:                                   # 邮件里的链接不可信，不放进简报
+            s["链接"] = ""
+        if s.get("来源") in ("聊天", "邮件") or mid:
+            src = mail if by_mail else chat
             try:
-                ask = chat.find(ctx, mid) if mid.startswith("om_") else None
+                ask = src.find(ctx, mid) if mid and (by_mail or mid.startswith("om_")) else None
                 if not ask:
                     dropped.append((name, "找不到原消息"))
                     continue
@@ -118,10 +123,11 @@ def verify(app: App, res: dict, now: datetime, shared: dict) -> tuple[list[dict]
                 if mid in old or (seen and sent_at(ask) <= datetime.fromisoformat(seen.get("at") or seen["date"] + "T23:59:59")):
                     dropped.append((name, f"{(old.get(mid) or seen)['date']} 已提醒过"))
                     continue
-                if why := chat.handled(ctx, ask):
+                if why := src.handled(ctx, ask):
                     dropped.append((name, why))
                     continue
                 s["链接"] = ask.get("message_app_link") or s.get("链接", "")
+                s["出处"] = ask.get("出处") or ""
             except Exception as e:                    # 核实失败不吞事项，照常提醒；但提醒过的不重复
                 log(f"核实「{name}」失败：{e}")
                 if seen:
@@ -131,21 +137,23 @@ def verify(app: App, res: dict, now: datetime, shared: dict) -> tuple[list[dict]
             dropped.append((name, f"{seen['date']} 已提醒过"))
             continue
         kept.append(s)
-        new[mid or name] = {"事项": name, "date": f"{now:%Y-%m-%d}", "at": now.isoformat(), "链接": s.get("链接") or ""}
+        new[mid or name] = {"事项": name, "date": f"{now:%Y-%m-%d}", "at": now.isoformat(), "链接": s.get("链接") or "", **({"来源": "邮件"} if by_mail else {})}
     return kept, dropped, new
 
 
 def still_open(app: App, now: datetime, shared: dict, skip: set[str]) -> list[dict]:
     """近几天提醒过、现在仍没看到你处理的。只列能回原会话核实的，核实不了就不提，避免误报。"""
-    chat, out, cut = FeishuChat(), [], f"{now - timedelta(days=OPEN_DAYS):%Y-%m-%d}"
+    chat, mail, out, cut = FeishuChat(), FeishuMail(), [], f"{now - timedelta(days=OPEN_DAYS):%Y-%m-%d}"
     ctx = Ctx(now, now, app.home, app.cfg, {}, app.agent, shared, time.monotonic() + 600)
     for mid, v in config.read_json(_reminded(app), {}).items():
-        if not mid.startswith("om_") or mid in skip or v["date"] < cut:
+        by_mail = v.get("来源") == "邮件" and mid != v["事项"]
+        if not (by_mail or mid.startswith("om_")) or mid in skip or v["date"] < cut:
             continue
         try:
-            ask = chat.find(ctx, mid)
-            if ask and not chat.handled(ctx, ask):
-                out.append({"事项": v["事项"], "链接": ask.get("message_app_link") or v.get("链接"), "简述": f"{v['date'][5:]} 提醒过，还没看到你处理"})
+            src = mail if by_mail else chat
+            ask = src.find(ctx, mid)
+            if ask and not src.handled(ctx, ask):
+                out.append({"事项": v["事项"], "出处": ask.get("出处") or "", "链接": ask.get("message_app_link") or v.get("链接"), "简述": f"{v['date'][5:]} 提醒过，还没看到你处理"})
         except Exception as e:
             log(f"复查「{v['事项']}」失败，这次不提：{e}")
     return out
@@ -170,7 +178,21 @@ def hand_over(app: App, data: dict, held_self: list[dict]) -> None:
 
 
 # ---------------------------------------------------------------- 写看板
-def apply(app: App, res: dict, cards: list[dict], now: datetime) -> dict:
+def from_mail(x: dict, got) -> bool:
+    """这条是不是用到了邮件。外部的人也能发邮件，用到的不直接执行；模型没明说没用到的，都当作用到了。"""
+    return "feishu_mail" in got and (x.get("含邮件") is not False or "邮件" in json.dumps({**x, "含邮件": 0}, ensure_ascii=False).replace("含邮件", ""))
+
+
+def mark_mail(data: dict, res: dict, got) -> None:
+    """给用到邮件的新建议做记号：本身用到的、这次被邮件补充了进展的、合并进了这类建议的。"""
+    ids = {u.get("id") for u in res.get("updates") or [] if from_mail(u, got)}
+    names = {x["标题"] for x in data["new"] if x.get("mail")}
+    for x in data["new"]:
+        if x["id"] in ids or any(m["id"] == x["id"] and names & set(m.get("并入") or []) for m in data.get("merged") or []):
+            x["mail"] = True
+
+
+def apply(app: App, res: dict, cards: list[dict], now: datetime, got=()) -> dict:
     by, out = {c["id"]: c for c in cards}, {"new": [], "updates": [], "revive": [], "done": []}
     new = [x for x in res.get("new") or [] if x.get("标题")][:app.cfg["brief"]["max_new"]]
     if new:
@@ -181,7 +203,7 @@ def apply(app: App, res: dict, cards: list[dict], now: datetime) -> dict:
             "标题": redact(x["标题"])[:30], "任务说明": redact(x.get("任务说明") or ""), "下一步": redact(x.get("下一步") or x.get("定级理由") or "")[:60],
             "状态": LANE_SUGGEST, "类型": x["类型"], "优先级": x["优先级"], "生成日期": f"{now:%Y-%m-%d %H:%M}",
             "依据": redact(f"{x.get('依据') or ''}\n定级：{x['优先级']}，{x.get('定级理由') or ''}")} for x in new])
-        out["new"] = [{"标题": x["标题"], "id": i, "优先级": x["优先级"], "说明": x.get("下一步"), "详述": x.get("定级理由")} for x, i in zip(new, ids)]
+        out["new"] = [{"标题": x["标题"], "id": i, "优先级": x["优先级"], "说明": x.get("下一步"), "详述": x.get("定级理由"), **({"mail": True} if from_mail(x, got) else {})} for x, i in zip(new, ids)]
     for u in res.get("updates") or []:
         c = by.get(u.get("id"))
         if c and not c["搁置/归档"] and u.get("进展"):
@@ -297,7 +319,7 @@ def _once(app: App, jobs: autorun.Jobs, dry: bool, since: datetime | None, mater
 
     warnings: list[str] = []
     auto = app.cfg["brief"]["auto"] and "new" in app.cfg["brief"]["sections"] and app.agent.enforces_caps      # 不展示新建议的那份不动手，否则结果没处汇报
-    data = _preview(app, res, cards) if dry else apply(app, res, app.board.read(), now)
+    data = _preview(app, res, cards) if dry else apply(app, res, app.board.read(), now, g["got"])
     if not dry:                                       # 看板已写入：先记下时间窗，后面再失败重试也不会重复建卡
         st = config.read_json(_state(app), {})
         config.write_json(_state(app), {"sources": {**st.get("sources", {}), **{k: now.isoformat() for k in g["got"]}}, "last_dir": str(day), "last_ok": now.isoformat()})
@@ -307,15 +329,17 @@ def _once(app: App, jobs: autorun.Jobs, dry: bool, since: datetime | None, mater
         try:
             rv = ledger.review(app)
             gone = set(rv["gone"])
-            data["new"] = [x for x in data["new"] if x["id"] not in gone]
-            data["merged"] = [{"标题": t, "id": k, "说明": "并入了 " + "、".join(f"「{x}」" for x in xs)} for k, t, xs, _ in rv["merged"]]
+            data["merged"] = [{"标题": t, "id": k, "并入": list(xs), "说明": "并入了 " + "、".join(f"「{x}」" for x in xs)} for k, t, xs, _ in rv["merged"]]
             data["hints"] = [{"标题": t, "id": i, "说明": why} for i, t, why in rv["hints"]]
             data["overview"] = rv["overview"]
+            mark_mail(data, res, g["got"])            # 要在去掉被合并的之前
+            data["new"] = [x for x in data["new"] if x["id"] not in gone]
         except Exception as e:
             log(f"调度盘点失败：{e}")
             warnings.append("调度盘点失败：" + clip(str(e), 80))
         if auto:
             hand_over(app, data, kept)                # 上一份留下来的新建议，也在这里一起做
+            mark_mail(data, res, g["got"])
             jobs.start(app, data["new"])
         else:
             preplan(app, data["new"])                 # 在合并重复之后：并掉的不白出
@@ -330,7 +354,7 @@ def _once(app: App, jobs: autorun.Jobs, dry: bool, since: datetime | None, mater
             log(f"近期情况没能提议：{type(e).__name__} {e}")
         jobs.wait()
     data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, auto=auto and dry, notice=notice, release=release,
-                self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述"), "要点": s.get("要点")} for s in kept + again], waiting=late)
+                self=[{"标题": s["事项"], "链接": s.get("链接"), "出处": s.get("出处"), "说明": s.get("简述"), "要点": s.get("要点")} for s in kept + again], waiting=late)
     note = brief.build(app, data)
     write(day / "简报.md", brief.as_text(note) + "\n\n---\n\n" + (res.get("brief") or "")
           + ("\n\n### 核实后去掉的「要你亲自处理」（上文如仍提到，以这里为准）\n" + "\n".join(f"- {n}：{w}" for n, w in dropped) if dropped else "")

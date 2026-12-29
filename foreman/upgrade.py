@@ -86,7 +86,8 @@ def run(cfg: dict, *, check: bool = False, yes: bool = False, sleep=time.sleep) 
         raise RuntimeError(f"没查到新版（现在是 {engine()}）：{str(e)[:300]}") from e
     old, new, rows = r["现在"], r["最新"], r["变化"]
     if num(new) <= num(old):
-        return 0, f"已经是最新版 {old}，不用升级。"
+        from .setup import offers                     # 插件自动更新的不经过下面的体检，在这里补问
+        return 0, f"已经是最新版 {old}，不用升级。\n\n{offers()}".strip()
     news = f"{old} → {new}\n\n{describe(rows)}".strip()
     if check:
         return 0, f"有新版：{news}\n\n（只是查看，还没有升级）"
