@@ -44,6 +44,14 @@ def _sync(d: dict, cards: list[dict]) -> None:
 
 
 def note(app: App, card: dict, summary: str, facts: list[str]) -> None:
+    lock = app.os.lock(app.home / "state" / "ledger.lock", 60)      # 直接执行时会有几张卡同时交付
+    try:
+        _note(app, card, summary, facts)
+    finally:
+        lock.close()
+
+
+def _note(app: App, card: dict, summary: str, facts: list[str]) -> None:
     d = load()
     _sync(d, [card])
     e = _entry(d, card["id"])

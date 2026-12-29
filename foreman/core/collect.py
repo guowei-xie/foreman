@@ -18,7 +18,7 @@ from ..prompts import fill
 from ..sources.base import Ctx
 from ..sources.feishu_chat import FeishuChat, sent_at
 from ..util import clip, log, redact, write
-from . import brief, clock, flow, learn, ledger, recap
+from . import autorun, brief, clock, flow, learn, ledger, recap, situation, waiting
 from .app import App
 
 KEEP_DAYS, REMIND_DAYS, OPEN_DAYS = 30, 30, 3
@@ -78,16 +78,19 @@ def distill(app: App, day: Path, start: datetime, now: datetime, got: list[str],
          "搁置": c["搁置/归档"] and c.get("状态") != LANE_DONE, "归档": c["搁置/归档"] and c.get("状态") == LANE_DONE,
          "依据": (c.get("依据") or "")[:300]} for c in cards])
     config.write_json(day / "已提醒过.json", [{"事项": v["事项"], "提醒日期": v["date"]} for v in config.read_json(_reminded(app), {}).values()])
+    config.write_json(day / "近期情况.json", situation.known(app.board.read()))
+    config.write_json(day / "正在等别人.json", waiting.listing(app) if waiting.on(app) else [])
     title = {s.name: s for s in sources.BUILTIN}
     cfg, p = app.cfg, app.cfg["profile"]
-    prompt = fill("distill", start=f"{start:%m-%d %H:%M}", end=f"{now:%m-%d %H:%M}", max_new=cfg["brief"]["max_new"],
+    prompt = fill("distill", today=f"{now:%Y-%m-%d}（周{'一二三四五六日'[now.weekday()]}）", start=f"{start:%m-%d %H:%M}", end=f"{now:%m-%d %H:%M}", max_new=cfg["brief"]["max_new"],
                   profile="；".join(x for x in (p["role"], p["duties"]) if x) or "（没有填写，从材料里判断）",
                   materials="\n".join(title[n].about(sources.options(cfg, title[n])) for n in got),
                   missing=("今天没取到的来源：" + "、".join(title[n].title for n in failed) + "。涉及它们的判断要更保守。\n") if failed else "",
                   code_can="、在登记的代码仓库新分支里改代码并本地提交" if cfg["repos"] else "（没有登记代码仓库，不要提需要改代码的建议）",
                   types="|".join(TYPES) if cfg["repos"] else TYPES[0],
                   ignore="\n".join(f"- {r}" for r in cfg["ignore_rules"]) or "- （无）", preference=cfg["brief"]["preference"].strip() or "（无）",
-                  learned=learn.rules("提建议") or "（无）")
+                  learned=learn.rules("提建议") or "（无）", situation=situation.text() or "（无）",
+                  max_situation=situation.MAX_NEW if cfg["situation"] else 0, max_waiting=5 if waiting.on(app) else 0)
     res = json.loads(app.ask(prompt, Caps(), day, "json")["result"])
     write(day / "提炼结果.json", json.dumps(res, ensure_ascii=False, indent=1))
     return res
@@ -156,7 +159,7 @@ def _carry(app: App) -> Path:
 def hand_over(app: App, data: dict, held_self: list[dict]) -> None:
     """这一份没设的板块如果别的简报有，内容留给那一份；上一份留下来的，在这里并进来。"""
     mine = set(app.cfg["brief"]["sections"])
-    others = {s for b in app.cfg["rhythm"]["briefs"] if b.get("kind") != "recap" for s in rhythm.content(app.base_brief, b)["sections"]} - mine - {"overview"}
+    others = {s for b in app.cfg["rhythm"]["briefs"] if b.get("kind") != "recap" for s in rhythm.content(app.base_brief, b)["sections"]} - mine - {"overview", "waiting"}      # 在等别人的有自己的状态，不用转交
     old = config.read_json(_carry(app), {})
     open_ = {c["id"] for c in app.board.read() if not c["搁置/归档"] and c.get("状态") == LANE_SUGGEST} if any(k in old and k in mine for k in ("new", "revive")) else set()
     for k in mine & set(old) - {"self"}:
@@ -208,6 +211,18 @@ def _preview(app: App, res: dict, cards: list[dict]) -> dict:
             "updates": pick("updates", "进展"), "revive": pick("revive", "原因"), "done": pick("done", "证据")}
 
 
+def _skipped(res: dict) -> str:
+    """只进本机存档，用来查有没有漏掉要紧的。"""
+    rows = [x for x in res.get("skipped") or [] if x.get("事项")]
+    return "\n\n### 看到了但没提\n" + "\n".join(f"- {x['事项']}：{x.get('理由') or ''}" for x in rows) if rows else ""
+
+
+def _found(app: App, res: dict) -> str:
+    """预览不放卡，把会提议的近期情况写在存档里。"""
+    rows = situation.fresh(app, res.get("situation"), app.board.read())
+    return "\n\n### 会提议记下的近期情况\n" + "\n".join(f"- {x['内容']}（到 {x['截止']}）：{x['依据']}" for x in rows) if rows else ""
+
+
 def preplan(app: App, new: list[dict]) -> None:
     """开着「预出 plan」时，逐张给新建议出 plan。哪张没出成都不影响简报。"""
     if not app.cfg["preplan"] or not app.agent.enforces_caps:      # 不能执行的 Agent 预出了也没法直接执行
@@ -242,6 +257,14 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
          wait=None, entry: dict | None = None, now_: bool = False) -> brief.Note:
     """entry：节奏里的哪一份（内容设置不同），不给就用通用设置。now_：到点的简报，免打扰时段也照发。
     dry：只生成预览，不写看板、不推送、不推进时间窗。material：用已有的材料目录重新提炼。"""
+    jobs = autorun.Jobs()
+    try:
+        return _once(app, jobs, dry, since, material, wait, entry, now_)
+    finally:
+        jobs.close()
+
+
+def _once(app: App, jobs: autorun.Jobs, dry: bool, since: datetime | None, material: Path | None, wait, entry: dict | None, now_: bool) -> brief.Note:
     now = datetime.now().replace(microsecond=0)
     app, base = copy.copy(app), app.cfg["brief"]
     app.cfg, app.base_brief = {**app.cfg, "brief": rhythm.content(base, entry)}, base
@@ -269,13 +292,16 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         have = {(s.get("原消息id") or s.get("事项")) for s in res.get("self") or []}
         res["self"] = [s for s in config.read_json(_carry(app), {}).get("self") or [] if (s.get("原消息id") or s.get("事项")) not in have] + (res.get("self") or [])
     kept, dropped, reminded = verify(app, res, now, g["shared"])
+    pending, late = waiting.refresh(app, res, now, g["shared"])
     again = still_open(app, now, g["shared"], set(reminded)) if show_self and (entry or {}).get("still_open") else []
 
     warnings: list[str] = []
+    auto = app.cfg["brief"]["auto"] and "new" in app.cfg["brief"]["sections"] and app.agent.enforces_caps      # 不展示新建议的那份不动手，否则结果没处汇报
     data = _preview(app, res, cards) if dry else apply(app, res, app.board.read(), now)
     if not dry:                                       # 看板已写入：先记下时间窗，后面再失败重试也不会重复建卡
         st = config.read_json(_state(app), {})
         config.write_json(_state(app), {"sources": {**st.get("sources", {}), **{k: now.isoformat() for k in g["got"]}}, "last_dir": str(day), "last_ok": now.isoformat()})
+        waiting.save(app, pending)
         for f in g["shared"].get("commit", []):       # 来源自己要记的进度（如表格的快照），同样到这一步才算数
             f()
         try:
@@ -288,23 +314,34 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         except Exception as e:
             log(f"调度盘点失败：{e}")
             warnings.append("调度盘点失败：" + clip(str(e), 80))
-        preplan(app, data["new"])                     # 在合并重复之后：并掉的不白出
-        hand_over(app, data, kept)
+        if auto:
+            hand_over(app, data, kept)                # 上一份留下来的新建议，也在这里一起做
+            jobs.start(app, data["new"])
+        else:
+            preplan(app, data["new"])                 # 在合并重复之后：并掉的不白出
+            hand_over(app, data, kept)
         try:
             data["learn"] = learn.weekly(app, now)
         except Exception as e:                        # 总结不出来不影响简报，下一份再试
             log(f"偏好总结失败：{type(e).__name__} {e}")
-    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, notice=notice, release=release,
-                self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述")} for s in kept + again])
+        try:
+            data["situation"] = situation.propose(app, res.get("situation"), now)
+        except Exception as e:
+            log(f"近期情况没能提议：{type(e).__name__} {e}")
+        jobs.wait()
+    data.update(title=brief.title(entry, now), date=f"{now:%m-%d}", missing=[names[k] for k in g["failed"]], warnings=warnings, auto=auto and dry, notice=notice, release=release,
+                self=[{"标题": s["事项"], "链接": s.get("链接"), "说明": s.get("简述"), "要点": s.get("要点")} for s in kept + again], waiting=late)
     note = brief.build(app, data)
     write(day / "简报.md", brief.as_text(note) + "\n\n---\n\n" + (res.get("brief") or "")
-          + ("\n\n### 核实后去掉的「要你亲自处理」（上文如仍提到，以这里为准）\n" + "\n".join(f"- {n}：{w}" for n, w in dropped) if dropped else ""))
+          + ("\n\n### 核实后去掉的「要你亲自处理」（上文如仍提到，以这里为准）\n" + "\n".join(f"- {n}：{w}" for n, w in dropped) if dropped else "")
+          + _skipped(res) + (_found(app, res) if dry else ""))
     if dry:
         return note
     config.write_json(app.home / "state" / "last_brief.json", data)
-    if (entry or {}).get("empty") == "skip" and not data["missing"] and not notice and not data.get("learn") and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
+    if (entry or {}).get("empty") == "skip" and not data["missing"] and not notice and not data.get("learn") and not data.get("situation") and not any(data.get(k) for k in app.cfg["brief"]["sections"] if k != "overview"):
         log(f"「{entry['name']}」没有内容，按设置不发")
     elif app.notifier.send(note, now=now_):           # 真的发出去了才算提醒过
+        jobs.shown = True
         if notice:
             config.write_json(_notices(app), {**config.read_json(_notices(app), {}), "preplan": now.isoformat()})
         if release:
@@ -313,6 +350,8 @@ def once(app: App, *, dry: bool = False, since: datetime | None = None, material
         old = {k: v for k, v in config.read_json(_reminded(app), {}).items() if v["date"] >= cut}
         if show_self:
             config.write_json(_reminded(app), {**old, **reminded})
+        if "waiting" in app.cfg["brief"]["sections"]:
+            waiting.reminded(app, late, now)
     cleanup(app, now)
     log(f"采集收尾：新建议 {len(data['new'])}，进展 {len(data['updates'])}，本人事项 {len(kept)}（核实去掉 {len(dropped)}）")
     return note

@@ -18,13 +18,16 @@ DEFAULTS: dict = {
     "sources": {},                                   # 名称 -> {"enabled": bool, ...选项}
     "ignore_rules": [],
     "chat_blacklist": [],
-    "brief": {"sections": ["new", "self", "revive", "updates", "done", "merged", "hints", "overview"],
-              "detail": "标准", "max_new": 5, "preference": ""},
+    "brief": {"sections": ["new", "self", "waiting", "revive", "updates", "done", "merged", "hints", "overview"],
+              "detail": "标准", "max_new": 5, "preference": "",
+              "auto": False},                        # True = 直接执行：新建议不等你拖，做完和简报一起汇报；改代码的除外
     "rhythm": {"briefs": [rhythm.DAILY], "quiet": [], "pause": []},      # 字段说明见 rhythm.py
     "repos": [],                                     # {"name","path","base","test":[...]}；为空则只接文档类任务
     "readonly_commands": [],                         # 自己登记的只读命令：{"command": "...", "desc": "..."}
     "preplan": True,                                 # 出建议时就把 plan 备好，拖一次直接执行；False = 拖了再出 plan、审核后执行
     "learn": True,                                   # 每周总结一次你的选择，发现规律就提议记成偏好；你同意才生效
+    "situation": True,                               # 从材料里发现「近期情况」就提议记下；你同意才生效。自己说的不受影响
+    "waiting_days": 2,                               # 你问了别人，几个工作日没回就在简报里提一次；0 = 不提
     "poll_seconds": 120,
     "timeout": 1800,
     "archive_days": 7,
@@ -98,7 +101,7 @@ def update(patch: dict) -> dict:
     return load()
 
 
-SECTIONS = {"new": "新建议", "self": "要你亲自处理", "revive": "搁置后又有变化", "updates": "已有卡片进展",
+SECTIONS = {"new": "新建议", "self": "要你亲自处理", "waiting": "在等别人", "revive": "搁置后又有变化", "updates": "已有卡片进展",
             "done": "你已自己做完", "merged": "已合并的重复建议", "hints": "疑似重复提醒", "overview": "全局概览"}
 PRODUCT_NOTES = ("速读", "结论")
 DETAILS = ("简要", "标准", "详细")
@@ -111,9 +114,11 @@ def validate(cfg: dict) -> None:
         _content(rhythm.content(cfg["brief"], e))
     if not isinstance(cfg["poll_seconds"], int) or not 60 <= cfg["poll_seconds"] <= 86400:
         raise ValueError("poll_seconds 要在 60~86400 秒之间")
-    for k in ("preplan", "learn"):
+    for k in ("preplan", "learn", "situation"):
         if not isinstance(cfg[k], bool):
             raise ValueError(f"{k} 只能是 true 或 false")
+    if type(cfg["waiting_days"]) is not int or not 0 <= cfg["waiting_days"] <= 30:
+        raise ValueError("waiting_days 要在 0~30 之间，0 表示不提")
     if cfg["notify"].get("product") not in PRODUCT_NOTES:
         raise ValueError(f"notify.product 只能是 {PRODUCT_NOTES}")
     n = cfg["product"].get("max_chars")
@@ -144,6 +149,8 @@ def _content(b: dict) -> None:
         raise ValueError(f"详略只能是 {DETAILS}")
     if not isinstance(b["max_new"], int) or not 0 <= b["max_new"] <= 20:
         raise ValueError("max_new 要在 0~20 之间")
+    if not isinstance(b["auto"], bool):
+        raise ValueError("auto 只能是 true 或 false")
 
 
 def secrets() -> dict:

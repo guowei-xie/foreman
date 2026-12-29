@@ -18,10 +18,12 @@ from ..agents.base import Caps
 from ..boards.base import LANE_AGENT, LANE_DONE, LANE_SUGGEST, P_DELIVERED, P_REVISE, TYPES
 from ..prompts import fill
 from ..util import clip, log, redact, write
+from . import situation
 from .app import App
 
 SCOPES = {"提建议": "提哪些建议", "方案和报告": "方案和报告怎么写"}
 MIN_CARDS, MIN_PROOF, MAX_ITEMS, DAYS = 5, 3, 3, 60
+MAX_KEPT = 20                                        # 最多同时记住多少条，再多容易互相打架
 UNSURE = "拿不准"
 HOW = "➡️ 都要：直接拖到「交给 agent」；要改或只要其中几条：写「我的反馈」再拖，例如「只要第 1 条」；都不要：勾「搁置/归档」，以后不再提。"
 HOW_KEPT = "➡️ 后悔了：写「我的反馈」再拖到「交给 agent」，例如「撤销第 2 条」「全部撤销」。"
@@ -50,8 +52,8 @@ def mine(cid: str) -> bool:
 
 
 def others(cards: list[dict]) -> list[dict]:
-    """去掉偏好建议卡：它们不是工作，不参与提炼、盘点和统计。"""
-    own = load()["proposals"]
+    """去掉偏好建议卡和近期情况卡：它们不是工作，不参与提炼、盘点和统计。"""
+    own = {*load()["proposals"], *situation.load()["proposals"]}
     return [c for c in cards if c["id"] not in own]
 
 
@@ -88,6 +90,8 @@ def outcome(c: dict, st: dict) -> str:
     """这张卡最后怎么了。空串 = 不是你的决定，不算数。"""
     pre = st.get("preplan")
     used = bool(st.get("session")) and (not pre or bool(pre.get("taken")))
+    if c.get("状态") == LANE_DONE and st.get("auto") and not st.get("feedback_log"):
+        return ""                                     # 没等你选就直接做的，做完了不代表你想要
     if c.get("状态") == LANE_DONE:
         return "交给 agent 做完" if c.get("进度") == P_DELIVERED else "你自己做完"
     if c["搁置/归档"]:
@@ -176,16 +180,22 @@ def find(app: App, now: datetime, rows: list[dict]) -> tuple[list[dict], dict]:
             "已采纳的": [{k: x[k] for k in ("id", "方面", "偏好")} for x in d["items"]],
             "你拒绝过的": [x["偏好"] for cid, p in d["proposals"].items() if not p.get("adopted") and (cid not in board or board[cid]["搁置/归档"]) for x in p["items"]]
                      + [t for p in d["proposals"].values() for t in p.get("refused") or []]})
-        res = json.loads(app.ask(fill("learn", max_items=MAX_ITEMS, min_proof=MIN_PROOF, max_new=app.cfg["brief"]["max_new"],
+        res = json.loads(app.ask(fill("learn", max_items=MAX_ITEMS, kept=len(d["items"]), max_kept=MAX_KEPT, min_proof=MIN_PROOF, max_new=app.cfg["brief"]["max_new"],
                                       days="、".join(days) or "（没有）"), Caps(), w, "json")["result"])
     finally:
         shutil.rmtree(w, ignore_errors=True)          # 里面有聊天摘录，用完就删
     cards, why, out = {r["id"]: r for r in rows}, res.get("reasons") or {}, []
+    room = MAX_KEPT - len(d["items"])
     for x in res.get("items") or []:
         if x.get("方面") not in SCOPES or not (proof := _proof(x, cards, why, now)):
             log(f"偏好「{x.get('偏好')}」依据不足，不提")
             continue
-        out += [{**y, "依据": proof} for y in _clean([x], {i["id"] for i in d["items"]})]
+        for y in _clean([x], {i["id"] for i in d["items"]}):
+            if not y["替换"] and room <= 0:
+                log(f"已记住 {MAX_KEPT} 条偏好，满了，不再提新的：{y['偏好']}")
+                continue
+            room -= not y["替换"]
+            out.append({**y, "依据": proof})
     return out[:MAX_ITEMS], {cards[k]["标题"]: f"{v.get('原因') or UNSURE}：{v.get('证据') or ''}" for k, v in why.items() if k in cards and "搁置" in cards[k]["结果"]}
 
 
@@ -256,6 +266,8 @@ def on_arrive(app: App, card: dict) -> None:
         for x in kept:
             live.append({"id": f"p{d['next']}", "方面": x["方面"], "偏好": x["偏好"], "发现": x.get("发现", ""), "日期": f"{datetime.now():%Y-%m-%d}", "卡片": cid})
             d["next"] += 1
+        if len(live) > max(MAX_KEPT, len(d["items"])):
+            raise RuntimeError(f"最多记住 {MAX_KEPT} 条偏好，已经满了；先删掉几条，或写反馈只留其中几条")
         d["items"] = live
         q.update(items=kept, adopted=True, refused=refused)
     head = f"💬 你的反馈：{fb[:500]}\n\n" if fb else ""

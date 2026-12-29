@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 DEFAULT_NAME = "每日简报"
 DAILY = {"name": DEFAULT_NAME, "at": ["08:30"], "weekdays": [1, 2, 3, 4, 5]}
-CONTENT = ("sections", "detail", "max_new", "preference")          # 每份可以单独改，没写就用 brief 里的
+CONTENT = ("sections", "detail", "max_new", "preference", "auto")          # 每份可以单独改，没写就用 brief 里的
 FIELDS = {"name", "kind", "at", "weekdays", "month_days", "every_weeks", "from", "until", "empty", "still_open", "days", *CONTENT}
 KINDS = {"brief": "采集新消息，出简报", "recap": "回顾：汇总最近几天，不重新采集"}
 FRESH = timedelta(minutes=15)
@@ -207,6 +207,7 @@ def describe(cfg: dict, now: datetime | None = None, n: int = 6) -> list[str]:
             what = f"回顾最近 {b.get('days', 7)} 天，{c['detail']}"
         else:
             what = f"{c['detail']}，" + ("全部板块" if set(c["sections"]) == set(SECTIONS) else "只有：" + "、".join(SECTIONS[s] for s in c["sections"]))
+            what += "，新建议直接执行" if c["auto"] and "new" in c["sections"] else ""
             what += "，早先提醒过但还没处理的再提一次" if b.get("still_open") else ""
         out.append(f"简报「{b['name']}」：{when(b)}；{what}" + ("；没内容就不发" if b.get("empty") == "skip" else ""))
     if not r["briefs"]:

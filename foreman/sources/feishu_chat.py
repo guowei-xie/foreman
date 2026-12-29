@@ -89,23 +89,33 @@ class FeishuChat(Source):
         ctx.write("近3天与你相关.md", f"# @你的消息（近 {RECENT_DAYS} 天）\n{_by_chat(at, me)}\n\n# 你发出的、或你回过表情的消息（近 {RECENT_DAYS} 天）\n{_by_chat(mine, me)}")
         return f"{len(new)} 条" + (f"（{len(lost)} 个会话没取到）" if lost else "")
 
-    # ---- 「要你亲自处理」推送前的核实
+    # ---- 「要你亲自处理」「在等别人」推送前的核实
     def find(self, ctx: Ctx, mid: str) -> dict | None:
         out = ctx.lark(["im", "+messages-mget", "--message-ids", mid])
         if not out.get("ok"):
             raise RuntimeError(out.get("error"))
         return next((m for m in (out.get("data") or {}).get("messages") or [] if not m.get("deleted")), None)
 
-    def handled(self, ctx: Ctx, ask: dict) -> str:
-        """原消息之后，你在同一会话（话题）里发过言或回过表情 → 返回说明；否则空串。"""
-        me = ctx.me()
-        if ask.get("thread_id"):
+    def _after(self, ctx: Ctx, ask: dict, thread: bool) -> list[dict]:
+        """原消息之后，同一话题或会话里的消息。"""
+        if thread:
             args = ["im", "+threads-messages-list", "--thread", ask["thread_id"], "--order", "asc"]
         else:
             args = ["im", "+chat-messages-list", "--chat-id", ask["chat_id"], "--start", iso(sent_at(ask)), "--end", iso(ctx.now), "--order", "asc"]
         ms = ctx.need(args + ["--page-all", "--page-limit", "6", "--page-size", "50"], "回原会话核实").get("messages", [])
         ids = [m.get("message_id") for m in ms]
-        after = ms[ids.index(ask["message_id"]) + 1:] if ask["message_id"] in ids else ms
+        return ms[ids.index(ask["message_id"]) + 1:] if ask["message_id"] in ids else ms
+
+    def reacted(self, ctx: Ctx, ask: dict) -> bool:
+        """你发的消息，对方回过表情没有。@了人的只认被 @ 的人；没 @ 的谁回都算。"""
+        me = ctx.me()
+        asked = {x.get("id") for x in ask.get("mentions") or []} - {me, None}
+        who = {(d.get("operator") or {}).get("operator_id") for d in (ask.get("reactions") or {}).get("details") or []} - {me, None}
+        return bool(who & asked if asked else who)
+
+    def handled(self, ctx: Ctx, ask: dict) -> str:
+        """原消息之后，你在同一会话（话题）里发过言或回过表情 → 返回说明；否则空串。"""
+        me, after = ctx.me(), self._after(ctx, ask, bool(ask.get("thread_id")))
         for m in [ask, *after]:
             if _reacted(m, me):
                 return f"你在 {m.get('create_time')} 的消息上回过表情"

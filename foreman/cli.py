@@ -147,6 +147,10 @@ def main(argv: list[str] | None = None) -> int:
     c = s.add_parser("learn", help="从你的选择里学到的偏好：不带参数是查看")
     c.add_argument("--preview", action="store_true", help="现在就总结一次，只看不写")
     c.add_argument("--drop", metavar="编号", help="删掉一条，如 p1")
+    c = s.add_parser("situation", help="近期情况：不带参数是查看，到期自动失效")
+    c.add_argument("--add", metavar="内容", help="记下一条")
+    c.add_argument("--until", metavar="日期", default="", help="最后一天有效的日期，如 2026-01-15；不填是 3 天后")
+    c.add_argument("--drop", metavar="编号", help="删掉一条，如 s1")
     c = s.add_parser("cards", help="列出卡片会话")
     c.add_argument("--all", action="store_true", help="包括已搁置、已归档的")
     c.add_argument("--json", action="store_true")
@@ -226,6 +230,15 @@ def _run(a) -> int:
             out(f"已删掉：{learn.drop(_app(), a.drop)}")
         else:
             out(learn.preview(_app()) if a.preview else learn.load()["items"] or "还没有学到偏好")
+    elif a.cmd == "situation":
+        from .core import situation
+        if a.add:
+            x = situation.add(_app(), a.add, a.until)
+            out(f"已记下 {x['id']}：{x['内容']}（到 {x['截止']}）")
+        elif a.drop:
+            out(f"已删掉：{situation.drop(_app(), a.drop)}")
+        else:
+            out(situation.active() or "现在没有记下近期情况")
     elif a.cmd == "cards":
         rows = takeover.listing(_app(), a.all)
         if a.json:
