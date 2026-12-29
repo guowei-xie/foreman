@@ -77,8 +77,8 @@ def test_retry_after_error_still_runs_through(on, monkeypatch):
     assert c["状态"] == "完成" and on.notifier.inner.sent[-1].title == "✅ 已交付"
 
 
-def test_code_and_duplicates_wait_for_you(on, monkeypatch):
-    repo = {"name": "r", "path": "/tmp/r", "base": "main"}
+def test_code_and_duplicates_wait_for_you(on, monkeypatch, tmp_path):
+    repo = {"name": "r", "path": str(tmp_path / "r"), "base": "main"}
     on.cfg = config.update({"repos": [repo]})
     monkeypatch.setattr(ledger, "load", lambda: {"cards": {"n1": {"重复": ["n2"]}, "n2": {"重复": ["n1"]}}})
     monkeypatch.setattr(ledger, "context", lambda cid: "")
